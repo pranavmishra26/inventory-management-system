@@ -29,6 +29,15 @@ const qty = async () =>
 const movements = () => prisma.stockMovement.findMany({ orderBy: { id: 'asc' } });
 
 describe('Stock in', () => {
+  test('eight simultaneous first receipts add every unit to one row and log every receipt', async () => {
+    const results = await Promise.all(Array.from({ length: 8 }, (_, i) =>
+      stockIn(staff.token, { productId: product.id, warehouseId: warehouse.id, quantity: i + 1 })));
+    expect(results.map(r => r.status)).toEqual(Array(8).fill(201));
+    expect(await prisma.inventory.count()).toBe(1);
+    expect(await qty()).toBe(36);
+    expect((await movements()).map(m => m.quantity).sort()).toEqual([1,2,3,4,5,6,7,8]);
+  });
+
   test('creates the inventory row + a STOCK_IN movement linked to the user', async () => {
     const res = await stockIn(staff.token, { productId: product.id, warehouseId: warehouse.id, quantity: 100 });
     expect(res.status).toBe(201);

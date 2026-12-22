@@ -8,6 +8,7 @@
 // Spring equivalent: repository calls inside a @Transactional service method
 // automatically join the current transaction; in Prisma we pass it explicitly.
 
+const AppError = require('../../utils/AppError');
 const prisma = require('../../config/prisma');
 
 const inventoryInclude = {
@@ -49,16 +50,19 @@ function findOne(productId, warehouseId, db = prisma) {
   });
 }
 
-// Stock in. upsert = INSERT ... ON CONFLICT (productId, warehouseId)
-//                    DO UPDATE SET quantity = quantity + n
-// First receipt creates the row; later receipts add to it. One atomic statement.
-function incrementStock(productId, warehouseId, quantity, db = prisma) {
-  return db.inventory.upsert({
-    where: { productId_warehouseId: { productId, warehouseId } },
-    create: { productId, warehouseId, quantity },
-    update: { quantity: { increment: quantity } },
-    include: inventoryInclude,
-  });
+// Keep the write in one statement even when callers need the related records.
+// The transaction holds the row lock through the follow-up read and movement insert.
+async function incrementStock(productId, warehouseId, quantity, tx) {
+  const written = await tx.$executeRaw`
+    INSERT INTO inventory ("productId", "warehouseId", quantity, "updatedAt")
+    VALUES (${productId}, ${warehouseId}, ${quantity}, CURRENT_TIMESTAMP)
+    ON CONFLICT ("productId", "warehouseId") DO UPDATE
+    SET quantity = inventory.quantity + EXCLUDED.quantity,
+        "updatedAt" = CURRENT_TIMESTAMP
+    WHERE inventory.quantity <= 2147483647 - EXCLUDED.quantity
+  `;
+  if (!written) throw new AppError(409, 'STOCK_LIMIT', 'Stock exceeds the inventory capacity');
+  return findOne(productId, warehouseId, tx);
 }
 
 // Stock out. Conditional update, ONE atomic SQL statement:
