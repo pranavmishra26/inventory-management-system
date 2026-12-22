@@ -14,8 +14,7 @@ function send(res, status, code, message, details) {
   return res.status(status).json(body);
 }
 
-// eslint-disable-next-line no-unused-vars
-function errorHandler(err, req, res, next) {
+function errorHandler(err, req, res, _next) {
   // Errors we threw deliberately (validation, not found, conflicts, forbidden...)
   if (err instanceof AppError) {
     return send(res, err.statusCode, err.code, err.message, err.details);

@@ -8,11 +8,11 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
-    "db:reset": "prisma migrate reset",
     "db:studio": "prisma studio",
     "prisma:generate": "prisma generate",
-    "test": "dotenv -e .env.test -- jest --runInBand",
-    "test:db": "dotenv -e .env.test -- prisma migrate deploy"
+    "test": "jest --runInBand",
+    "test:db": "node tests/migrate.js",
+    "lint": "eslint ."
   },
   "keywords": [
     "nodejs",
@@ -35,13 +35,15 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
-    "dotenv-cli": "^11.0.0",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
     "jest": "^30.5.2",
     "prisma": "6.19.3",
     "supertest": "^7.3.0"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13.0"
   },
   "private": true,
   "prisma": {
