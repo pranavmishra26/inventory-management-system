@@ -12,6 +12,8 @@ FROM build AS migrate
 CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
 
 FROM build AS production
+COPY frontend ./frontend
+RUN npm run build
 RUN npm prune --omit=dev --ignore-scripts
 
 FROM base AS runtime

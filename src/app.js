@@ -45,6 +45,7 @@ app.use('/stock', stockRoutes);
 app.use('/orders', ordersRoutes);
 
 // These two must stay LAST: unmatched routes, then errors.
+app.use(express.static(require('node:path').join(__dirname, '../frontend/dist')));
 app.use(notFound);
 app.use(errorHandler);
 
