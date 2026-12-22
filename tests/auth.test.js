@@ -3,13 +3,15 @@ const { app, prisma, request, resetDb, createUserAndLogin, auth } = require('./h
 beforeEach(resetDb);
 afterAll(() => prisma.$disconnect());
 
-describe('Registration & login', () => {
-  const newUser = { name: 'Asha', email: 'Asha@Example.com', password: 'secret123' };
+describe('Admin provisioning & login', () => {
+  let admin;
+  beforeEach(async () => { admin = await createUserAndLogin('ADMIN'); });
+  const newUser = { name: 'Asha', email: 'Asha@Example.com', password: 'example-test-1234' };
 
-  test('registers a VIEWER, stores a bcrypt hash, never returns it', async () => {
+  test('creates a VIEWER by default, stores a bcrypt hash, never returns it', async () => {
     const res = await request(app)
-      .post('/auth/register')
-      .send({ ...newUser, role: 'ADMIN' }); // attempt to self-assign ADMIN is ignored
+      .post('/users').set(auth(admin.token))
+      .send(newUser);
 
     expect(res.status).toBe(201);
     expect(res.body.data).toMatchObject({ email: 'asha@example.com', role: 'VIEWER' });
@@ -17,19 +19,19 @@ describe('Registration & login', () => {
 
     const stored = await prisma.user.findUnique({ where: { email: 'asha@example.com' } });
     expect(stored.passwordHash).toMatch(/^\$2[aby]\$10\$/);
-    expect(stored.passwordHash).not.toContain('secret123');
+    expect(stored.passwordHash).not.toContain('example-test-1234');
   });
 
   test('rejects a duplicate email with 409', async () => {
-    await request(app).post('/auth/register').send(newUser);
-    const res = await request(app).post('/auth/register').send(newUser);
+    await request(app).post('/users').set(auth(admin.token)).send(newUser);
+    const res = await request(app).post('/users').set(auth(admin.token)).send(newUser);
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('EMAIL_TAKEN');
   });
 
   test('rejects invalid input with 400 and field details', async () => {
     const res = await request(app)
-      .post('/auth/register')
+      .post('/users').set(auth(admin.token))
       .send({ name: '', email: 'not-an-email', password: '123' });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
@@ -38,7 +40,7 @@ describe('Registration & login', () => {
   });
 
   test('logs in with correct credentials and returns a JWT', async () => {
-    await request(app).post('/auth/register').send(newUser);
+    await request(app).post('/users').set(auth(admin.token)).send(newUser);
     const res = await request(app)
       .post('/auth/login')
       .send({ email: newUser.email, password: newUser.password });
@@ -48,7 +50,7 @@ describe('Registration & login', () => {
   });
 
   test('wrong password and unknown email give the same 401', async () => {
-    await request(app).post('/auth/register').send(newUser);
+    await request(app).post('/users').set(auth(admin.token)).send(newUser);
     const wrongPw = await request(app).post('/auth/login').send({ email: newUser.email, password: 'nope' });
     const noUser = await request(app).post('/auth/login').send({ email: 'x@y.com', password: 'nope' });
     expect(wrongPw.status).toBe(401);

@@ -9,15 +9,18 @@ const usersRepository = require('../modules/users/users.repository');
 
 async function authenticate(req, res, next) {
   const header = req.headers.authorization || '';
-  const [scheme, token] = header.split(' ');
+  const [scheme, token, extra] = header.split(' ');
 
-  if (scheme !== 'Bearer' || !token) {
+  if (scheme !== 'Bearer' || !token || extra !== undefined) {
     throw new AppError(401, 'UNAUTHENTICATED', 'Missing or malformed Authorization header');
   }
 
   const payload = verifyToken(token); // throws on bad signature / expiry -> 401
 
   // Load the user fresh from the DB so a changed role takes effect immediately.
+  if (!/^[1-9]\d*$/.test(payload.sub) || Number(payload.sub) > 2147483647) {
+    throw new AppError(401, 'INVALID_TOKEN', 'Invalid token');
+  }
   const user = await usersRepository.findById(Number(payload.sub));
   if (!user) {
     throw new AppError(401, 'UNAUTHENTICATED', 'User for this token no longer exists');

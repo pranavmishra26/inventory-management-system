@@ -15,7 +15,7 @@ function signToken(user) {
 
 // Throws TokenExpiredError / JsonWebTokenError if invalid (mapped to 401 in errorHandler).
 function verifyToken(token) {
-  return jwt.verify(token, env.JWT_SECRET);
+  return jwt.verify(token, env.JWT_SECRET, { algorithms: ['HS256'] });
 }
 
 module.exports = { signToken, verifyToken };

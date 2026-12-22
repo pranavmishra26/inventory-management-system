@@ -1,7 +1,7 @@
 const { z } = require('zod');
 const { paginationSchema } = require('../../utils/commonSchemas');
 
-const positiveId = z.coerce.number().int().positive();
+const positiveId = z.coerce.number().int().positive().max(2147483647);
 
 const inventoryListQuery = paginationSchema.extend({
   productId: positiveId.optional(), // ?productId=1 -> that product across all warehouses
@@ -14,8 +14,8 @@ const inventoryItemParams = z.object({
 });
 
 const stockChangeSchema = z.strictObject({
-  productId: z.number().int().positive(),
-  warehouseId: z.number().int().positive(),
+  productId: z.number().int().positive().max(2147483647),
+  warehouseId: z.number().int().positive().max(2147483647),
   quantity: z
     .number({ error: 'Quantity must be a number' })
     .int('Quantity must be a whole number')

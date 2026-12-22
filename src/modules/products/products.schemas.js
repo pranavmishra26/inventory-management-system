@@ -7,12 +7,12 @@ const price = z
   .max(99999999.99) // fits DECIMAL(10,2)
   .multipleOf(0.01, 'Price can have at most 2 decimal places');
 
-const createProductSchema = z.object({
+const createProductSchema = z.strictObject({
   sku: z.string().trim().min(1, 'SKU is required').max(50).toUpperCase(),
   name: z.string().trim().min(1, 'Name is required').max(200),
   description: z.string().trim().max(1000).optional(),
   price,
-  categoryId: z.number().int().positive(),
+  categoryId: z.number().int().positive().max(2147483647),
 });
 
 // SKU is the product's business identity, so it cannot be changed after creation.
@@ -24,7 +24,7 @@ const updateProductSchema = createProductSchema
 
 const listProductsQuery = paginationSchema.extend({
   search: z.string().trim().min(1).max(100).optional(),
-  categoryId: z.coerce.number().int().positive().optional(),
+  categoryId: z.coerce.number().int().positive().max(2147483647).optional(),
   active: booleanQuery.optional(),
 });
 

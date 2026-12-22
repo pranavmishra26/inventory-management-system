@@ -1,3 +1,4 @@
+const bcrypt = require('bcryptjs');
 const AppError = require('../../utils/AppError');
 const { toSkipTake, buildMeta } = require('../../utils/pagination');
 const usersRepository = require('./users.repository');
@@ -25,4 +26,12 @@ async function changeRole(targetId, newRole, currentUser) {
   return usersRepository.updateRole(targetId, newRole);
 }
 
-module.exports = { listUsers, getUser, changeRole };
+async function createUser({ name, email, password, role }, db) {
+  if (await usersRepository.findByEmail(email, db)) {
+    throw new AppError(409, 'EMAIL_TAKEN', 'An account with this email already exists');
+  }
+  const passwordHash = await bcrypt.hash(password, 10);
+  return usersRepository.create({ name, email, passwordHash, role }, db);
+}
+
+module.exports = { createUser, listUsers, getUser, changeRole };

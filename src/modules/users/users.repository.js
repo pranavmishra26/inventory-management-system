@@ -18,8 +18,8 @@ function findById(id) {
   return prisma.user.findUnique({ where: { id }, select: publicFields });
 }
 
-function findByEmail(email) {
-  return prisma.user.findUnique({ where: { email }, select: publicFields });
+function findByEmail(email, db = prisma) {
+  return db.user.findUnique({ where: { email }, select: publicFields });
 }
 
 // Only used by login: the one place that needs the password hash.
@@ -27,8 +27,8 @@ function findByEmailWithPassword(email) {
   return prisma.user.findUnique({ where: { email } });
 }
 
-function create(data) {
-  return prisma.user.create({ data, select: publicFields });
+function create(data, db = prisma) {
+  return db.user.create({ data, select: publicFields });
 }
 
 function findMany({ skip, take }) {

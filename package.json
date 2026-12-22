@@ -7,12 +7,13 @@
     "start": "node src/server.js",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "db:seed": "prisma db seed",
+    "db:seed": "node prisma/seed.js",
     "db:studio": "prisma studio",
     "prisma:generate": "prisma generate",
     "test": "jest --runInBand",
     "test:db": "node tests/migrate.js",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "admin:bootstrap": "node prisma/bootstrap.js"
   },
   "keywords": [
     "nodejs",
@@ -31,6 +32,7 @@
     "bcryptjs": "^3.0.3",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.7.6",
     "jsonwebtoken": "^9.0.3",
     "zod": "^4.6.5"
   },
@@ -46,8 +48,5 @@
     "node": ">=22.13.0"
   },
   "private": true,
-  "prisma": {
-    "seed": "node prisma/seed.js"
-  },
   "main": "src/server.js"
 }

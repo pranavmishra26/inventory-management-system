@@ -18,4 +18,8 @@ async function changeRole(req, res) {
   res.json({ data: user });
 }
 
-module.exports = { list, getById, changeRole };
+async function create(req, res) {
+  res.status(201).json({ data: await usersService.createUser(req.body) });
+}
+
+module.exports = { create, list, getById, changeRole };

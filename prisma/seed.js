@@ -1,22 +1,5 @@
-// Seed script: fills an empty database with a known starting dataset.
-// Run with:  npx prisma db seed   (also runs automatically after `prisma migrate reset`)
-//
-// It is safe to run more than once:
-//   - users, categories, warehouses and products are upserted by their unique field
-//   - opening stock is only added where no inventory row exists yet
-//
-// Spring equivalent: a CommandLineRunner / data.sql, but run on demand.
-
-const bcrypt = require('bcryptjs');
 const prisma = require('../src/config/prisma');
-
-// Local development credentials only. Documented in the README.
-const users = [
-  { name: 'Admin User', email: 'admin@ims.local', password: 'Admin@12345', role: 'ADMIN' },
-  { name: 'Staff User', email: 'staff@ims.local', password: 'Staff@12345', role: 'STAFF' },
-  { name: 'Viewer User', email: 'viewer@ims.local', password: 'Viewer@12345', role: 'VIEWER' },
-];
-
+const { lockCatalog } = require('../src/modules/inventory/catalogLocks');
 const categories = [
   { name: 'Electronics', description: 'Devices and accessories' },
   { name: 'Stationery', description: 'Office and writing supplies' },
@@ -47,21 +30,6 @@ const openingStock = [
   ['STAT-NOTE-A5', 'Jaipur Central', 500],
   ['FURN-CHAIR-01', 'Jaipur Central', 5],
 ];
-
-async function seedUsers() {
-  const result = {};
-  for (const u of users) {
-    const passwordHash = await bcrypt.hash(u.password, 10);
-    // upsert = "INSERT ... ON CONFLICT (email) DO UPDATE": create if missing.
-    // `update: {}` means an existing user is left untouched.
-    result[u.email] = await prisma.user.upsert({
-      where: { email: u.email },
-      update: {},
-      create: { name: u.name, email: u.email, passwordHash, role: u.role },
-    });
-  }
-  return result;
-}
 
 async function seedCategories() {
   const result = {};
@@ -120,6 +88,7 @@ async function seedOpeningStock(productBySku, warehouseByName, admin) {
     // The stock row and its STOCK_IN history record are written together:
     // either both are saved or neither is (explained fully in Phase 5).
     await prisma.$transaction(async (tx) => {
+      await lockCatalog(tx, [productId], warehouseId);
       await tx.inventory.create({ data: { productId, warehouseId, quantity } });
       await tx.stockMovement.create({
         data: { type: 'STOCK_IN', quantity, productId, warehouseId, performedById: admin.id },
@@ -131,18 +100,20 @@ async function seedOpeningStock(productBySku, warehouseByName, admin) {
 }
 
 async function main() {
-  const userByEmail = await seedUsers();
+  if (process.env.NODE_ENV === 'production') throw Error('Development seed only');
+  const admin = await prisma.user.findFirst({ where: { role: 'ADMIN' }, orderBy: { id: 'asc' } });
+  if (!admin) throw Error('Bootstrap an administrator first');
   const categoryByName = await seedCategories();
   const warehouseByName = await seedWarehouses();
   const productBySku = await seedProducts(categoryByName);
   const stockRowsAdded = await seedOpeningStock(
     productBySku,
     warehouseByName,
-    userByEmail['admin@ims.local'],
+    admin,
   );
 
   console.log(
-    `Seed complete: ${users.length} users, ${categories.length} categories, ` +
+    `Seed complete: ${categories.length} categories, ` +
       `${warehouses.length} warehouses, ${products.length} products, ` +
       `${stockRowsAdded} new opening-stock rows.`,
   );
@@ -150,7 +121,7 @@ async function main() {
 
 main()
   .catch((err) => {
-    console.error('Seed failed:', err);
+    console.error('Seed failed:', err.name === 'Error' ? err.message : 'Check database and catalog');
     process.exitCode = 1;
   })
   .finally(() => prisma.$disconnect());

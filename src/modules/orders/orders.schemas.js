@@ -2,7 +2,7 @@ const { z } = require('zod');
 const { paginationSchema } = require('../../utils/commonSchemas');
 
 const orderItemSchema = z.strictObject({
-  productId: z.number().int().positive(),
+  productId: z.number().int().positive().max(2147483647),
   quantity: z
     .number({ error: 'Quantity must be a number' })
     .int('Quantity must be a whole number')
@@ -11,7 +11,7 @@ const orderItemSchema = z.strictObject({
 });
 
 const createOrderSchema = z.strictObject({
-  warehouseId: z.number().int().positive(),
+  warehouseId: z.number().int().positive().max(2147483647),
   items: z
     .array(orderItemSchema)
     .min(1, 'An order needs at least one item')
