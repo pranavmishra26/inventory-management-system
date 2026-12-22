@@ -1,50 +1,48 @@
-# Implementation and verification report
+# Engineering verification
 
-## What changed
+The starting point was the uploaded Git repository at `0860c1a`. The original suite used the original schema and lockfile. The upgrade keeps the controller, service and repository structure. Two migrations extend the database. No production databases or original connection secrets were needed.
 
-The upgrade preserves the Express controller, service and repository structure, PostgreSQL database and original migration. Two forward migrations add price snapshots, cancellation, linked transfers and idempotency records. New writes share transaction clients, and the database arbitrates concurrent updates. Admin provisioning replaces open registration. The React interface, Swagger, CI and Compose all use the same API.
+## Results
 
-## Evidence from local runs
+[GitHub Actions run 51098474895](https://github.com/pranavmishra26/inventory-management-system/actions/runs/51098474895) passed on Ubuntu at `56aff73`. Both the integration and Compose jobs completed successfully. Windows testing used Node.js 24.18.0, npm 11.16.0, PostgreSQL 18.6, local Chrome and randomly generated credentials in a separate loopback cluster.
 
-The starting point was the uploaded repository at `0860c1a`. Its tracked files were clean. The ZIP also contained a private environment file and installed modules. Neither was used. Tests ran on loopback with newly generated credentials in a separate PostgreSQL 18.6 cluster. The host was Windows with Node.js 24.18.0 and npm 11.16.0. The original suite ran against the original lockfile and schema.
-
-| Check | Observed result |
+| Check | Evidence |
 | --- | --- |
-| Original Jest and Supertest suite | 48 of 48 passed in four suites. The prior README mentioned expiry, but no dedicated expiry test existed. |
-| Baseline first receipts | 20 rounds × 8 requests, new warehouse each round. 25 HTTP 201, 135 HTTP 409, 25 units, 25 movements. The prior review reported 139 conflicts. Scheduling affects this count. |
-| Same workload after the fix and again on the final source | 160 HTTP 201, no conflicts, 20 balances of eight, 160 movements. Reproduce with `npm run test:receipts`. |
-| Final Jest run | 78 of 78 passed in eight suites, 56.735 seconds. Includes guard and operations checks. All database integration tests used PostgreSQL. |
-| Installation and build | Clean `npm ci`, Prisma generation, ESLint and Vite production build passed. |
-| Migration verification | Applied all three migrations on fresh databases. Prisma validation passed. Comparing the migrated database to the datamodel reported no difference. |
-| Upgrade with existing data | Applied the initial migration, inserted an order for three units and applied the forward migrations. A catalog price of 17.23 backfilled the line. After changing the product to 300.00, the saved price stayed 17.23 and the total stayed 51.69. |
-| Bootstrap and seed | One admin created. Two successive seed runs added six opening balances, then zero. Concurrent bootstrap test admitted one administrator. |
-| API documentation | Swagger UI returned 200. The OpenAPI 3.1 document passed parser validation with 32 operations. Shape validation does not prove every runtime response matches the contract. |
-| Browser checks | A local headless Chrome run against Express covered login, dashboard, receipt, issue, transfer, new orders, confirm, cancel, dispatch, history, product and warehouse creation and logout. Checked the mobile layout at 390 × 844. Vite proxy login and role-specific controls passed for ADMIN, STAFF and VIEWER. Screenshots show synthetic data. These were one-off browser checks, separate from Jest. |
-| Runtime package set | After `npm prune --omit=dev --omit=optional --ignore-scripts`, the generated Prisma client remained available. The homepage, readiness, Swagger, OpenAPI, login and authenticated inventory worked with production settings. A simulated SIGTERM reached the draining and stopped log events. |
-| Containers and CI | `docker compose config --quiet` passed with ephemeral values. Docker Desktop could not start the local engine. The Linux image build, service startup, container networking and hosted Actions run remain unverified. No remote push occurred. |
+| Original API tests | 48 of 48 passed in four suites. A new expiry test now covers a previously undocumented gap in the assertions. |
+| Original first receipts | 20 rounds of eight concurrent requests, one new warehouse per round. Observed 25 HTTP 201 responses, 135 HTTP 409 responses, 25 units and 25 movements. The earlier review saw 139 conflicts. The count depends on scheduling. |
+| Fixed first receipts | All 160 returned HTTP 201. The database contained 20 balances of eight plus 160 movements. Repeated in CI. This is a regression workload, with no throughput or latency guarantee. |
+| Backend checks | 81 Jest tests passed across nine suites, including database safety and documentation checks. The local coverage run reported 96.41% line and 87.98% branch coverage on the files Jest instrumented. |
+| UI checks | Ten Playwright tests passed locally on Chrome and in CI on Chromium. They exercise the built application against a real Express server and PostgreSQL. |
+| Installation | Clean install, Prisma Client generation, ESLint, Vite build, fresh migrations and Jest passed on a fresh clone of the branch. |
+| Database upgrade | Started from the initial migration and inserted a three-unit legacy order. The forward migrations saved the current catalog price of 17.23. Raising the product price to 300.00 left the saved total at 51.69. Prisma reported no difference between the migrated database and the datamodel. |
+| New orders | Browser test created two units at 799.00, changed the catalog price to 999.00 and verified the old and new totals of 1598.00 and 1998.00. |
+| HTTP and OpenAPI | The OpenAPI 3.1 parser validated 33 operations. Tests cover liveness, database readiness, a simulated outage, request IDs and Swagger. Schema validation has narrower coverage than testing every response combination. |
+| Docker Compose | GitHub Actions built the images, ran migrations, created the first admin and exercised the frontend, documentation, health checks, login, catalog writes, stock changes, transfer, confirmation and cancellation. After removing and recreating containers on the same named volume, the two balances were 6 and 4, the order remained cancelled and all six movements survived. |
+| Windows Docker access | The local Compose configuration validated. The Windows session denied access to Docker Desktop's named pipe. The container execution above took place on the GitHub-hosted Linux runner. |
 
-### Correctness checks worth repeating
+## Where the guarantees are tested
 
-- `tests/inventory.test.js` exercises first receipts with different quantities, concurrent deductions, failure to record a movement, permission boundaries and history.
-- `tests/orders.test.js` exercises double confirmation, competing orders, partial failures, decimal prices, restoration failures, deactivation and cancellation races. The deactivation tests observe three waiting sessions through PostgreSQL before allowing the update to commit. The database role must be able to inspect its own sessions.
-- `tests/reliability.test.js` races six requests per idempotent operation, changes payloads, checks separate user and endpoint scopes and injects failure at the second transfer movement. A record insert that exceeds the database column length also proves that the preceding business write rolls back.
-- `tests/auth.test.js` moves the original registration assertions to the admin-only API. `tests/security.test.js` covers closed registration, controlled provisioning, expiry, orphaned tokens and throttling. `tests/catalog.test.js` retains catalog coverage.
-- `tests/database.test.js` checks URL restrictions, environment refusal and unexpected connection names. `tests/operations.test.js` covers health, request IDs and API documentation.
+- `tests/inventory.test.js` covers concurrent first receipts, conditional deductions, rollback and permissions. Run `npm run test:receipts` for the separate 160-request reproduction.
+- `tests/orders.test.js` covers double confirmation, competing orders, partial failures, restoration, price snapshots, deactivation and cancellation races. Deactivation tests observe three blocked sessions before committing the competing update.
+- `tests/reliability.test.js` tests six concurrent copies of each idempotent write, conflicting payloads, independent scopes, opposite transfers, the stock ceiling and rollback when either a movement or the replay insert fails.
+- `tests/auth.test.js` and `tests/security.test.js` cover closed registration, hashing, role changes, expiry, bootstrap races, invalid tokens and throttling. Catalog tests retain the duplicate SKU assertion after the adapter changed its error metadata.
+- `tests/pagination.test.js` checks server-side search, warehouse filters, pagination metadata and totals independent of the visible page. `tests/database.test.js` and `tests/operations.test.js` cover safety guards and health checks.
+- `e2e/inventory.spec.js` includes mobile viewer permissions, staff and admin workflows, stock changes, transfers, history, cancellation and dispatch. A lost-response test allows a receipt to commit, drops its HTTP response and verifies the retry uses the same key with exactly one recorded movement.
+- `tests/compose-smoke.js` runs in CI against the short-lived Compose project before and after container recreation. Its setup phase expects a fresh database.
 
-## Dependency review
+## Dependency audit and trade-offs
 
-The original npm audit reported 27 affected packages, including one critical, six high and 20 moderate. Compatible updates removed the critical finding and refreshed Express, Zod, body parsing, query parsing and other transitive packages. No forced upgrades or security overrides were used.
+The original npm audit reported 27 affected packages. After the first compatible updates, the developer install still reported four high and 18 moderate findings. These counts included parent packages. The follow-up upgraded the Prisma CLI, client and adapter together to 7.10.1 and regenerated the lockfile from a clean directory.
 
-| Final audit scope | Critical | High | Moderate |
-| --- | ---: | ---: | ---: |
-| `npm audit` | 0 | 4 | 18 |
-| `npm audit --omit=dev` | 0 | 4 | 0 |
-| `npm audit --omit=dev --omit=optional` | 0 | 0 | 0 |
+| Command | Critical | High | Moderate | Low |
+| --- | ---: | ---: | ---: | ---: |
+| `npm audit` | 0 | 0 | 0 | 0 |
+| `npm audit --omit=dev` | 0 | 0 | 0 | 0 |
+| `npm audit --omit=dev --omit=optional` | 0 | 0 | 0 | 0 |
 
-These are affected-package counts, including parent packages. They do not count distinct exploitable HTTP routes. The last row describes the package selection used for the final application image. The build, migration service and ordinary developer install still have findings.
+- **Prisma 7.** The database URL moved to `prisma.config.js`. The existing JavaScript client generator preserves the CommonJS application. The application uses PostgreSQL exclusively. Scoped npm overrides update Effect in Prisma configuration to 3.22.6 and the CLI's transitive MySQL driver to 3.27.0. Prisma 7 also brought a patched deepmerge-ts.
+- **Jest.** Targeted overrides select glob 14.0.9 for the relevant Jest and test-exclude consumers and minimatch 11.0.21 for test-exclude. These cross the declared version ranges of some tools. The dependency tree, regular test run and coverage run were checked. Revisit the overrides when upstream releases include patched versions to reduce long-term maintenance.
+- **PostgreSQL.** The pool explicitly opts into pipelining with pg 8.23.1. Prisma can issue sibling relation reads without relying on the driver's deprecated query queue. The previous warning did not occur in the final runs. This pool is intended for ordinary requests, not long-lived cursor queries.
+- **Build notices.** Vite reports ignored Lucide `use client` directives in the browser-only bundle. Browser tests exercise the resulting UI. npm can also report package lifecycle script review notices.
 
-- **Prisma CLI configuration.** Prisma 6.19.3 pins `deepmerge-ts` 7.1.5 and `effect` 3.21.0. npm flagged [recursive merge stack exhaustion](https://github.com/advisories/GHSA-ggr8-5vv4-36mx) and [regex denial of service during schema construction](https://github.com/advisories/GHSA-7589-6fvf-x4pw). The CLI is an optional peer of Prisma Client, so omitting development packages alone still reports it. The app does not accept Prisma configurations or schema definitions over HTTP. Run migrations only from trusted source and review changes before CI. npm proposed a Prisma 7 migration, which requires a coordinated CLI, client, generator and adapter review.
-- **Jest tooling.** npm flagged `glob` [cancellation](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) and [pattern expansion](https://github.com/advisories/GHSA-qxr8-q827-836c), plus `minimatch` [pattern amplification](https://github.com/advisories/GHSA-g3hv-75wg-m249) and [escaping behavior](https://github.com/advisories/GHSA-c859-jr93-m5j4). Pathological patterns can increase file traversal or resource use. Use trusted test patterns. npm proposed moving Jest backward outside the declared range. Recheck with future compatible releases.
-- The adapter emitted a node-postgres warning about overlapping calls on one client during relational queries. The trace passed through Prisma's transaction adapter. The tests passed on pg 8.23.1. Recheck the adapter before adopting pg 9. The Vite build also warned about ignored Lucide `use client` directives in a browser-only bundle.
-
-Audit databases change. Rerun the three audit commands when evaluating the project. These results establish local correctness for the listed cases. They do not establish production throughput, high availability, penetration-test coverage or security certification.
+Advisory databases change. Rerun these commands after lockfile changes. A clean npm audit does not cover container operating system packages or establish production security. The historical price backfill remains approximate wherever authoritative records were unavailable.

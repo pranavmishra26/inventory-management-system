@@ -1,14 +1,16 @@
 # Inventory Management System
 
+[![Inventory CI](https://github.com/pranavmishra26/inventory-management-system/actions/workflows/ci.yml/badge.svg?branch=portfolio-verification)](https://github.com/pranavmishra26/inventory-management-system/actions?query=branch%3Aportfolio-verification)
+
 A Node.js API and a small React console for keeping warehouse balances, order status and movement history consistent. The project extends the original Express application. PostgreSQL handles synchronization, uniqueness and rollback. One application process serves the API, Swagger and the built frontend.
 
-**Verified locally** · 78 tests passed across eight suites. A separate 160-request first-receipt run saved 160 units and 160 movements. See the [verification report](docs/VERIFICATION.md) for the baseline, residual dependency findings and limits of these results. This is a production-oriented portfolio project with no production operating history.
+**Verified on Windows and GitHub Actions** · 81 Jest tests and 10 browser tests passed. A separate concurrency check saved 160 units and 160 movements from 160 first receipts. [Read the verification report](docs/VERIFICATION.md) for evidence, dependency overrides and remaining limitations. This is a production-oriented portfolio project with no production operating history.
 
 ![Inventory console showing the example opening balances](docs/inventory.png)
 
 ## Run locally
 
-Use Node.js 24, npm and PostgreSQL 18 for the tested configuration. Run commands from the project root. Use a dedicated empty application database owned by your application role for local development. The role needs schema creation rights to deploy migrations. Keep the test database separate.
+Use Node.js 24, npm, PostgreSQL 18 and Prisma 7.10.1 (locked in package.json) for the tested configuration. Run commands from the project root. Use a dedicated empty application database owned by your application role for local development. The role needs schema creation rights to deploy migrations. Keep the test database separate.
 
 1. Run `npm ci` and `npm run prisma:generate`. All client and server packages share one lockfile.
 2. Copy `.env.example` to `.env`. Set `DATABASE_URL` to your PostgreSQL connection string. Percent-encode special characters in its password. Set `JWT_SECRET` to a private random value. Generate one locally with `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. The default lifetime is `1h`, and `PORT` defaults to 3000. Leave `POSTGRES_PASSWORD` blank unless using Compose.
@@ -64,7 +66,7 @@ The migration service runs after PostgreSQL becomes healthy. The app starts when
 docker compose exec -e ADMIN_EMAIL -e ADMIN_PASSWORD app node prisma/bootstrap.js
 ```
 
-The app runs as the Node user in production mode. Use Swagger or the console to enter catalog data. The sample seed is for the native development setup. The local Compose database uses its initialization role for simplicity. Use separate migration and least-privileged application roles for a real deployment. `docker compose down` stops the services and retains the named database volume. Compose configuration was validated locally. The Docker engine was unavailable for a container run.
+The app runs as the Node user in production mode. Use Swagger or the console to enter catalog data. The sample seed is for the native development setup. The local Compose database uses its initialization role for simplicity. Use separate migration and least-privileged application roles for a real deployment. `docker compose down` stops the services and retains the named database volume. The hosted Compose check rebuilds the images, bootstraps a disposable admin and verifies data after container recreation. See the [successful run](https://github.com/pranavmishra26/inventory-management-system/actions/runs/51098474895).
 
 ## API and permissions
 
@@ -83,6 +85,7 @@ The server verifies the HS256 token and reloads the user's role on every protect
 - Login allows 10 failed attempts per IP in 15 minutes. Successful sign-ins do not consume the quota. The limiter is in-process and resets on restart. Configure trusted proxy boundaries before running behind a proxy.
 - `GET /health` reports process liveness. `GET /health/ready` checks PostgreSQL and returns 503 if unavailable. Readiness checks connectivity only.
 - Responses include `X-Request-Id`. JSON logs record requests and lifecycle events without logging request bodies, tokens or connection strings. SIGINT and SIGTERM stop accepting work, drain HTTP connections and disconnect Prisma. A 20-second deadline bounds shutdown.
+- The console requests 10 rows at a time and debounces search by 300 ms. The inventory, product, warehouse, order and movement tables support server-side search. Warehouse lists preserve the original unpaged form when both paging parameters are absent. GET `/inventory/summary` returns global counts and an exact unit total as a digit string.
 - List endpoints with pagination return `data` and `meta`. Page numbering starts at 1, with 20 entries by default and at most 100 per page. API errors use `error.code`, `error.message` and optional `error.details`.
 
 ## Architecture
@@ -206,16 +209,18 @@ npm run build
 npm run test:db
 npm test
 npm run test:receipts
+npx playwright install chromium
+npm run test:e2e
 ```
 
-The last two commands truncate application tables in the configured test database. Run them sequentially. The reset checks the actual connected database on the same transaction before truncating. The dedicated receipt check issues 20 rounds of eight simultaneous requests to previously unused pairs. It asserts 20 balances of eight, plus 160 movements.
+Jest, the receipt check and Playwright each truncate the configured test database. Run these suites sequentially. Playwright starts its own loopback Express server and requires a built frontend. To use installed Chrome instead of downloading Chromium, set `$env:PLAYWRIGHT_CHANNEL = "chrome"` in PowerShell before `npm run test:e2e`. The reset checks the actual connected database on the same transaction before truncating. The dedicated receipt check issues 20 rounds of eight simultaneous requests to previously unused pairs. It asserts 20 balances of eight, plus 160 movements.
 
-GitHub Actions provisions PostgreSQL and runs installation, generation, lint, build, migrations and Jest. The hosted workflow has not been run here. See [verification and limitations](docs/VERIFICATION.md) and the [SDE-1 study guide](docs/INTERVIEW.md).
+GitHub Actions provisions PostgreSQL and runs installation, generation, lint, build, migrations, Jest, concurrent receipts and Playwright. A separate job verifies Docker Compose and database persistence. See [verification and limitations](docs/VERIFICATION.md) and the [SDE-1 study guide](docs/INTERVIEW.md).
 
 ## Scope and trade-offs
 
 - A single warehouse fulfills an order. Prices have no tax or currency conversion model. A pending order can become unfulfillable.
-- The console fetches all result pages for local filtering and simple totals. It suits small datasets. Independent list queries can observe different commits.
+- Tables use offset pagination. Rapid writes can shift rows between requests. Warehouse selectors and category choices still load their reference lists. Product selectors use paged search.
 - Replay records contain response data, including actor details. They have no automatic expiry. Restrict database access and plan retention before real use.
 - Tokens expire without a refresh or revocation service. Deploy behind HTTPS with restricted database access, managed secrets and backups. No load capacity or availability target was established.
 
