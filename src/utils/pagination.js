@@ -1,6 +1,3 @@
-// Turns ?page=&limit= into Prisma's skip/take, and builds the response `meta`.
-// Spring equivalent: Pageable -> Page<T>.
-
 function toSkipTake({ page, limit }) {
   return { skip: (page - 1) * limit, take: limit };
 }

@@ -1,6 +1,3 @@
-// Controllers: read the request, call the service, send the response. Nothing else.
-// Spring equivalent: @RestController methods.
-
 const usersService = require('./users.service');
 
 async function list(req, res) {

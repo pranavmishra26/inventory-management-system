@@ -1,4 +1,3 @@
-// /inventory - read-only views of current stock. Every logged-in role can read.
 const { Router } = require('express');
 const authenticate = require('../../middleware/authenticate');
 const validate = require('../../middleware/validate');

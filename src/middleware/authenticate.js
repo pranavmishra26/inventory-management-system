@@ -1,8 +1,3 @@
-// AUTHENTICATION: "Who are you?"
-// Reads "Authorization: Bearer <token>", verifies the JWT, loads the user and
-// attaches it as req.user for everything that runs after this middleware.
-// Spring equivalent: a OncePerRequestFilter that fills the SecurityContext.
-
 const AppError = require('../utils/AppError');
 const { verifyToken } = require('../utils/jwt');
 const usersRepository = require('../modules/users/users.repository');

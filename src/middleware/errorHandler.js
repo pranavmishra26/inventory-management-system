@@ -1,10 +1,3 @@
-// Centralized error handler: the ONE place where errors become HTTP responses.
-// Express recognises an error handler by its 4 parameters (err, req, res, next).
-// Spring equivalent: @ControllerAdvice + @ExceptionHandler.
-//
-// Services just `throw`; Express 5 forwards thrown/rejected errors here automatically,
-// so controllers need no try/catch.
-
 const { Prisma } = require('@prisma/client');
 const AppError = require('../utils/AppError');
 
@@ -61,7 +54,7 @@ function errorHandler(err, req, res, _next) {
 
   // Anything else is a bug or an infrastructure failure.
   // Log the real error on the server, but never leak internals to the client.
-  console.error(err);
+  require('../utils/log')('request_failed', { requestId: req.id, name: err.name, code: err.code }, 'error');
   return send(res, 500, 'INTERNAL_ERROR', 'Something went wrong');
 }
 

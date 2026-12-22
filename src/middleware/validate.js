@@ -1,9 +1,3 @@
-// validate({ body, query, params }) -> middleware that checks the request with Zod.
-// On success the parsed (trimmed, coerced, defaulted) values replace the raw ones,
-// so controllers can trust req.body / req.query / req.params.
-// On failure it passes a 400 error to the error handler.
-// Spring equivalent: @Valid @RequestBody + Bean Validation.
-
 const AppError = require('../utils/AppError');
 
 function validate(schemas) {

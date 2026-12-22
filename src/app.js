@@ -1,6 +1,3 @@
-// Builds and configures the Express application (but does NOT start listening).
-// Keeping this separate from server.js lets tests import the app directly.
-
 const express = require('express');
 const authRoutes = require('./modules/auth/auth.routes');
 const usersRoutes = require('./modules/users/users.routes');
@@ -13,7 +10,11 @@ const ordersRoutes = require('./modules/orders/orders.routes');
 const notFound = require('./middleware/notFound');
 const errorHandler = require('./middleware/errorHandler');
 
+const prisma = require('./config/prisma');
+const swagger = require('swagger-ui-express');
+const spec = require('./openapi');
 const app = express();
+app.use(require('./middleware/requestLog'));
 app.disable('x-powered-by'); // don't advertise the framework in response headers
 
 // Middleware runs in the order it is registered, for every request.
@@ -23,7 +24,17 @@ app.get('/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
-// Feature routers. Spring equivalent: each @RestController's @RequestMapping prefix.
+app.get('/health/ready', async (req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ status: 'ready' });
+  } catch {
+    res.status(503).json({ status: 'unavailable' });
+  }
+});
+app.get('/openapi.json', (req, res) => res.json(spec));
+app.use('/docs', swagger.serve, swagger.setup(spec, { swaggerOptions: { validatorUrl: null } }));
+
 app.use('/auth', authRoutes);
 app.use('/users', usersRoutes);
 app.use('/categories', categoriesRoutes);

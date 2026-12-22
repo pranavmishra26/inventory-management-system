@@ -85,8 +85,6 @@ async function seedOpeningStock(productBySku, warehouseByName, admin) {
     });
     if (existing) continue;
 
-    // The stock row and its STOCK_IN history record are written together:
-    // either both are saved or neither is (explained fully in Phase 5).
     await prisma.$transaction(async (tx) => {
       await lockCatalog(tx, [productId], warehouseId);
       await tx.inventory.create({ data: { productId, warehouseId, quantity } });

@@ -1,12 +1,3 @@
-// Inventory business rules.
-//
-// Rules enforced here:
-//   - product and warehouse must exist                     -> 404
-//   - inactive products / warehouses cannot RECEIVE stock  -> 409
-//   - stock can never go negative                          -> 409 INSUFFICIENT_STOCK
-//   - every change writes a StockMovement in the SAME transaction as the quantity change
-// (Quantity > 0 is checked by Zod before we get here, and again by DB CHECK constraints.)
-
 const { lockCatalog } = require('./catalogLocks');
 const { randomUUID } = require('node:crypto');
 const { created } = require('../../utils/idempotency');

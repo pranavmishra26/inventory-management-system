@@ -1,6 +1,3 @@
-// Data access for users. Only Prisma calls here, no business decisions.
-// Spring equivalent: UserRepository extends JpaRepository<User, Long>.
-
 const prisma = require('../../config/prisma');
 
 // Columns that are safe to return to clients. passwordHash is deliberately excluded.

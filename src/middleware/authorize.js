@@ -1,8 +1,3 @@
-// AUTHORIZATION: "What are you allowed to do?"
-// authorize('ADMIN', 'STAFF') returns a middleware that only lets those roles through.
-// Must run AFTER authenticate (it relies on req.user).
-// Spring equivalent: @PreAuthorize("hasAnyRole('ADMIN','STAFF')").
-
 const AppError = require('../utils/AppError');
 
 function authorize(...allowedRoles) {

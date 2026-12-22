@@ -1,8 +1,3 @@
-// Loads environment variables from .env and validates them once at startup.
-// Spring equivalent: application.properties + @ConfigurationProperties.
-// If a required variable is missing, the app refuses to start (fail fast)
-// instead of crashing later in the middle of a request.
-
 require('dotenv').config({ quiet: true });
 const { z } = require('zod');
 

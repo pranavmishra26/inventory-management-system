@@ -5,7 +5,6 @@
 //   - Called inside a tx   -> db = the `tx` client from prisma.$transaction(async (tx) => ...)
 // Passing `tx` makes the query run on the SAME database connection and transaction
 // as the other queries in that block, so they commit or roll back together.
-// Spring equivalent: repository calls inside a @Transactional service method
 // automatically join the current transaction; in Prisma we pass it explicitly.
 
 const AppError = require('../../utils/AppError');

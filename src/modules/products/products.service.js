@@ -23,9 +23,6 @@ async function findProductOrThrow(id) {
   return product;
 }
 
-// Used by orders: loads several products and fails if any are missing (404) or inactive (409).
-
-
 async function getProduct(id) {
   return format(await findProductOrThrow(id));
 }

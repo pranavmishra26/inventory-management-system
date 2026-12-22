@@ -1,4 +1,3 @@
-// Spring equivalent: @RequestMapping("/users") on a controller class.
 const { Router } = require('express');
 const authenticate = require('../../middleware/authenticate');
 const authorize = require('../../middleware/authorize');

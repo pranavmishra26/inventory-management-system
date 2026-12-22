@@ -1,4 +1,3 @@
-// Small Zod schemas reused by several modules.
 const { z } = require('zod');
 
 // Route params arrive as strings ("42"); coerce turns them into numbers.

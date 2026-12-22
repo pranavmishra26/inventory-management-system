@@ -1,8 +1,3 @@
-// Signing and verifying JSON Web Tokens.
-// A JWT is three base64 parts: header.payload.signature. The payload is readable by
-// anyone; the signature (HMAC-SHA256 with JWT_SECRET) proves WE issued it and that
-// nobody changed it. So: never put secrets in the payload, and keep JWT_SECRET secret.
-
 const jwt = require('jsonwebtoken');
 const env = require('../config/env');
 

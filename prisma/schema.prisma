@@ -1,14 +1,5 @@
-// Prisma schema: the single source of truth for the database structure.
-// Spring equivalent: your @Entity classes + the datasource config combined.
-//
-// Naming: models are PascalCase and singular (Product); @@map gives the real
-// PostgreSQL table a conventional lowercase plural name (products).
-
 generator client {
   provider   = "prisma-client-js"
-  // "client" = Prisma's JS/WebAssembly query engine + the node-postgres driver
-  // (see src/config/prisma.js). No platform-specific native binary is needed
-  // at runtime, and it is the default setup from Prisma 7 onward.
   engineType = "client"
 }
 
@@ -16,10 +7,6 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
-
-// ---------------------------------------------------------------------------
-// Enums (become real PostgreSQL enum types; the DB rejects any other value)
-// ---------------------------------------------------------------------------
 
 enum Role {
   ADMIN
@@ -39,10 +26,6 @@ enum OrderStatus {
   CANCELLED
 }
 
-// ---------------------------------------------------------------------------
-// Users
-// ---------------------------------------------------------------------------
-
 model User {
   id           Int      @id @default(autoincrement())
   name         String
@@ -52,17 +35,12 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  // Relation fields: not columns. They let us navigate from a user to their records.
   replays IdempotencyRecord[]
   stockMovements StockMovement[]
   orders         Order[]
 
   @@map("users")
 }
-
-// ---------------------------------------------------------------------------
-// Catalog
-// ---------------------------------------------------------------------------
 
 model Category {
   id          Int      @id @default(autoincrement())
@@ -86,8 +64,8 @@ model Product {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  categoryId Int // the actual foreign-key column
-  category   Category @relation(fields: [categoryId], references: [id]) // how to navigate it
+  categoryId Int
+  category   Category @relation(fields: [categoryId], references: [id])
 
   inventory      Inventory[]
   stockMovements StockMovement[]
@@ -112,10 +90,6 @@ model Warehouse {
   @@map("warehouses")
 }
 
-// ---------------------------------------------------------------------------
-// Inventory: current stock of ONE product in ONE warehouse
-// ---------------------------------------------------------------------------
-
 model Inventory {
   id        Int      @id @default(autoincrement())
   quantity  Int      @default(0) // CHECK (quantity >= 0) in migration
@@ -130,10 +104,6 @@ model Inventory {
   @@index([warehouseId]) // "all stock in warehouse X" lookups
   @@map("inventory")
 }
-
-// ---------------------------------------------------------------------------
-// Stock movements: append-only history of every inventory change
-// ---------------------------------------------------------------------------
 
 model StockMovement {
   transferId String? @db.Uuid
@@ -155,10 +125,6 @@ model StockMovement {
   @@index([productId, warehouseId]) // movement history for a product / product+warehouse
   @@map("stock_movements")
 }
-
-// ---------------------------------------------------------------------------
-// Orders
-// ---------------------------------------------------------------------------
 
 model Order {
   id          Int         @id @default(autoincrement())

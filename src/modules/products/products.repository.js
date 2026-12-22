@@ -36,9 +36,6 @@ function findById(id) {
   return prisma.product.findUnique({ where: { id }, include: withCategory });
 }
 
-// WHERE id IN (...) - one query for many products.
-
-
 function create(data) {
   return prisma.product.create({ data, include: withCategory });
 }
