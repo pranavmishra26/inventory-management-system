@@ -1,9 +1,10 @@
 const { z } = require('zod');
-const { paginationSchema } = require('../../utils/commonSchemas');
+const { paginationSchema, searchQuery } = require('../../utils/commonSchemas');
 
 const positiveId = z.coerce.number().int().positive().max(2147483647);
 
 const inventoryListQuery = paginationSchema.extend({
+  search: searchQuery,
   productId: positiveId.optional(), // ?productId=1 -> that product across all warehouses
   warehouseId: positiveId.optional(), // ?warehouseId=1 -> everything in that warehouse
 });
@@ -31,6 +32,7 @@ const transferSchema = z.strictObject({
 }).refine(x => x.sourceWarehouseId !== x.destinationWarehouseId, 'Warehouses must differ');
 
 const movementsQuery = paginationSchema.extend({
+  search: searchQuery,
   productId: positiveId.optional(),
   warehouseId: positiveId.optional(),
   type: z.enum(['STOCK_IN', 'STOCK_OUT']).optional(),

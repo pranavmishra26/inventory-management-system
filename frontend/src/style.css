@@ -119,3 +119,7 @@ dialog::backdrop { background:#0c1f3966 }
   input,select { font-size:16px }
   dialog,.login form { padding:20px }
 }
+
+.product-pick { display:grid; gap:6px; min-width:0 }
+.product-pick .buttons { flex-wrap:wrap }
+.product-pick button { padding:4px 7px; font-size:12px }

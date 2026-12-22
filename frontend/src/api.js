@@ -15,23 +15,25 @@ export async function api(path, { token, method, body, key, signal } = {}) {
   return result;
 }
 
-// Load all catalog choices, including products beyond the first page.
-async function list(path, options) {
-  const first = await api(path + '?limit=100', options);
-  const rows = first.data;
-  for (let page = 2; page <= first.meta?.totalPages; page++) {
-    const more = await api(path + '?limit=100&page=' + page, options);
-    rows.push(...more.data);
-  }
-  return rows;
+const paths = {
+  Inventory: '/inventory', Orders: '/orders', Movements: '/stock/movements',
+  Products: '/products', Warehouses: '/warehouses',
+};
+
+export function loadPage(section, { search, warehouseId, page }, token, signal) {
+  const query = new URLSearchParams({ page, limit: 10 });
+  if (search) query.set('search', search);
+  if (warehouseId) query.set('warehouseId', warehouseId);
+  return api(paths[section] + '?' + query, { token, signal });
 }
 
+// Reference data changes only on navigation and refresh, never while typing.
 export async function load(session, section, signal) {
   const options = { token: session.token, signal };
-  const paths = { Inventory: '/inventory', Orders: '/orders', Movements: '/stock/movements' };
-  const [products, warehouses, categories, entries] = await Promise.all([
-    list('/products', options), api('/warehouses', options), api('/categories', options),
-    paths[section] ? list(paths[section], options) : [],
+  const [warehouses, categories, summary] = await Promise.all([
+    ['Inventory','Movements','Orders'].includes(section) ? api('/warehouses', options) : null,
+    section === 'Products' ? api('/categories', options) : null,
+    section === 'Inventory' ? api('/inventory/summary', options) : null,
   ]);
-  return { products, warehouses: warehouses.data, categories: categories.data, entries };
+  return { warehouses: warehouses?.data, categories: categories?.data, summary: summary?.data };
 }

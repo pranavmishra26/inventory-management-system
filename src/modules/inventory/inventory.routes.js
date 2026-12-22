@@ -8,6 +8,7 @@ const router = Router();
 
 router.use(authenticate);
 
+router.get('/summary', controller.summary);
 router.get('/', validate({ query: inventoryListQuery }), controller.list);
 router.get('/:productId/:warehouseId', validate({ params: inventoryItemParams }), controller.getOne);
 

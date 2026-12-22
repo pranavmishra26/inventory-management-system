@@ -13,38 +13,82 @@ function Pick({ label, options, name, ...props }) {
   </label>;
 }
 
+function ProductPick({ token, outbound = false }) {
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const [reload, retry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const params = new URLSearchParams({ limit: 30, page });
+    if (!outbound) params.set('active', 'true');
+    if (search.trim()) params.set('search', search.trim());
+    const timer = setTimeout(async () => {
+      try {
+        const data = await api('/products?' + params, { token, signal });
+        if (!signal.aborted) setResult(data);
+      } catch (err) {
+        if (!signal.aborted) setError(err.message);
+      }
+    }, search ? 300 : 0);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [token, outbound, search, page, reload]);
+  function change(value, nextPage) {
+    setSearch(value);
+    setPage(nextPage);
+    setResult(null);
+    setError('');
+  }
+  return <div className="product-pick">
+    <input type="search" aria-label="Find product" placeholder="Name or SKU" maxLength={100}
+      value={search} onChange={event => change(event.target.value, 1)} />
+    <Pick key={search + ':' + page} label="Product" name="productId" options={result?.data ?? []} />
+    {error ? <div role="alert">{error}
+      <button type="button" onClick={() => { setError(''); retry(x => x + 1); }}>Retry</button>
+    </div> : !result ? <small role="status">Loading products…</small> :
+      !result.data.length ? <small>No matching products.</small> :
+      result.meta.totalPages > 1 && <div className="buttons">
+        <button type="button" disabled={page === 1} onClick={() => change(search, page-1)}>Previous</button>
+        <small>{page} / {result.meta.totalPages}</small>
+        <button type="button" disabled={page === result.meta.totalPages} onClick={() => change(search, page+1)}>Next</button>
+      </div>}
+  </div>;
+}
+
 function Quantity() {
   return <label>Quantity<input type="number" name="quantity" min="1" max="1000000" defaultValue="1" required /></label>;
 }
 
-function Lines({ products }) {
+function Lines({ token }) {
   const [lines, setLines] = useState([0]);
   const count = useRef(1);
   return <>
     {lines.map(id => <div key={id} className="line">
-      <Pick label="Product" options={products} name="productId" />
+      <ProductPick token={token} />
       <Quantity />
       {lines.length > 1 && <button type="button" className="icon" aria-label="Remove item"
         onClick={() => setLines(lines.filter(x => x !== id))}><Trash2 /></button>}
     </div>)}
-    <button type="button" disabled={lines.length >= Math.min(100, products.length)}
+    <button type="button" disabled={lines.length >= 100}
       onClick={() => setLines([...lines, count.current++])}><Plus />Add item</button>
   </>;
 }
 
-function Fields({ action, row, catalog }) {
-  const { products, warehouses, categories } = catalog;
+function Fields({ action, row, catalog, token }) {
+  const { warehouses, categories } = catalog;
   const active = x => x.active;
   const transfer = action === 'Transfer';
   const outbound = action === 'Stock out';
   const [source, setSource] = useState('');
   if (action === 'New order') return <>
     <Pick label="Warehouse" name="warehouseId" options={warehouses.filter(active)} />
-    <Lines products={products.filter(active)} />
+    <Lines token={token} />
     <small>Prices are saved when you create the order. Stock leaves on confirmation.</small>
   </>;
   if (transfer || outbound || action === 'Stock in') return <>
-    <Pick label="Product" name="productId" options={outbound ? products : products.filter(active)} />
+    <ProductPick token={token} outbound={outbound} />
     {transfer ? <>
       <Pick label="Source" name="sourceWarehouseId" options={warehouses} onChange={e => setSource(e.target.value)} />
       <Pick key={source} label="Destination" name="destinationWarehouseId"
@@ -123,7 +167,7 @@ export default function Editor({ action, row, catalog, session, close, saved, lo
   return <dialog aria-label={action} ref={dialog} onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
     <form onSubmit={submit}>
       <div className="between"><h2>{action}</h2><button type="button" className="icon" disabled={busy} onClick={close} aria-label="Close"><X /></button></div>
-      <Fields action={action} row={row} catalog={catalog} />
+      <Fields token={session.token} action={action} row={row} catalog={catalog} />
       {error && <div role="alert">{error}</div>}
       <div className="actions"><button type="button" disabled={busy} onClick={close}>Back</button>
         <button className={action === 'Cancel' ? 'danger' : 'primary'} disabled={busy}>{busy ? 'Saving…' : action.startsWith('Edit') ? 'Save changes' : action}</button>

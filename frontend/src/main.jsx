@@ -4,7 +4,7 @@ import {
   Layers3, Boxes, Package, Warehouse, ClipboardList, History, LogOut, Search, RefreshCw,
   ArrowDownLeft, ArrowUpRight, ArrowLeftRight, Plus, ChevronLeft, ChevronRight, ArrowRight,
 } from 'lucide-react';
-import { api, load } from './api';
+import { api, load, loadPage } from './api';
 import Editor from './Forms';
 import './style.css';
 
@@ -52,11 +52,11 @@ function Status({ value }) {
 }
 
 function Stats({ catalog }) {
-  const { products, warehouses, entries } = catalog;
+  const { products, warehouses, units } = catalog.summary;
   const cards = [
-    [Boxes, 'Units on hand', entries.reduce((total, row) => total + row.quantity, 0)],
-    [Package, 'Products', products.length],
-    [Warehouse, 'Warehouses', warehouses.length],
+    [Boxes, 'Units on hand', BigInt(units)],
+    [Package, 'Products', products],
+    [Warehouse, 'Warehouses', warehouses],
   ];
   return <div className="stats">{cards.map(([Icon, name, value]) =>
     <div className="card" key={name}><span><Icon /></span><div><small>{name}</small><strong>{number(value)}</strong></div></div>)}</div>;
@@ -86,44 +86,66 @@ function cells(section, row, edit, admin) {
   }
 }
 
-function Table({ section, catalog, admin, edit }) {
+function Table({ section, catalog, admin, edit, session, logout }) {
   const [search, setSearch] = useState('');
-  const [warehouse, setWarehouse] = useState('');
-  const [page, setPage] = useState(1);
-  const rows = section === 'Products' ? catalog.products : section === 'Warehouses' ? catalog.warehouses : catalog.entries;
-  const filtered = rows.filter(row => {
-    const product = row.product || row;
-    return (!warehouse || String(row.warehouseId) === warehouse) &&
-      [product.name, product.sku, row.orderNumber, row.status, row.location, row.warehouse?.name, row.transferId, row.category?.name]
-        .join(' ').toLowerCase().includes(search.trim().toLowerCase());
-  });
-  const pages = Math.max(1, Math.ceil(filtered.length / 10));
-  const current = Math.min(page, pages);
+  const [query, setQuery] = useState({ search: '', warehouseId: '', page: 1 });
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const next = search.trim();
+    if (next === query.search) return;
+    const timer = setTimeout(() => setQuery(prev => ({ ...prev, search: next, page: 1 })), 300);
+    return () => clearTimeout(timer);
+  }, [search, query.search]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setError('');
+    setResult(null);
+    loadPage(section, query, session.token, signal).then(data => {
+      if (signal.aborted) return;
+      const last = Math.max(1, data.meta.totalPages);
+      if (query.page > last) setQuery({ ...query, page: last });
+      else setResult(data);
+    }).catch(err => {
+      if (signal.aborted) return;
+      if (err.status === 401) logout('Session expired. Sign in again.');
+      else setError(err.message);
+    });
+    return () => controller.abort();
+  }, [section, query, session, logout]);
+  const { page: current, warehouseId } = query;
+  const pages = Math.max(1, result?.meta.totalPages || 1);
+  const total = result?.meta.total || 0;
+  const setPage = page => setQuery({ ...query, page });
   const headers = [...columns[section]];
   if (admin && ['Products','Warehouses'].includes(section)) headers.push('Actions');
   return <section className="panel">
     <div className="toolbar">
       <label className="search"><Search /><input aria-label="Search" type="search" value={search}
         placeholder={section === 'Inventory' ? 'Search products or SKU' : 'Search ' + section.toLowerCase()}
-        onChange={e => { setSearch(e.target.value); setPage(1); }} /></label>
-      {['Inventory','Orders','Movements'].includes(section) && <select aria-label="Filter by warehouse" value={warehouse}
-        onChange={e => { setWarehouse(e.target.value); setPage(1); }}>
+        maxLength={100} onChange={e => setSearch(e.target.value)} /></label>
+      {['Inventory','Orders','Movements'].includes(section) && <select aria-label="Filter by warehouse" value={warehouseId}
+        onChange={e => setQuery({ ...query, warehouseId: e.target.value, page: 1 })}>
         <option value="">All warehouses</option>
         {catalog.warehouses.map(w => <option value={w.id} key={w.id}>{w.name}</option>)}
       </select>}
     </div>
+    {error ? <div role="alert">{error} <button onClick={() => setQuery({ ...query })}>Retry</button></div>
+      : !result ? <p className="empty" role="status">Loading records…</p> : <>
     <div className="scroll"><table><thead><tr>{headers.map(h => <th key={h}>{h}</th>)}</tr></thead>
-      <tbody>{filtered.slice((current-1)*10, current*10).map(r => <tr key={r.id}>
+      <tbody>{result.data.map(r => <tr key={r.id}>
         {cells(section,r,edit,admin).map((cell,i) => <td key={headers[i]} data-label={headers[i]}>{cell}</td>)}
       </tr>)}</tbody></table></div>
-    {!filtered.length && <p className="empty">{rows.length ? 'No matching records.' : 'No records yet.'}</p>}
-    <footer><small>{filtered.length} {filtered.length === 1 ? 'record' : 'records'}</small>
+    {!total && <p className="empty">{query.search || warehouseId ? 'No matching records.' : 'No records yet.'}</p>}
+    <footer><small>{total} {total === 1 ? 'record' : 'records'}</small>
       <div className="buttons">
         <button className="icon" aria-label="Previous page" disabled={current === 1} onClick={() => setPage(current-1)}><ChevronLeft /></button>
         {current} / {pages}
         <button className="icon" aria-label="Next page" disabled={current === pages} onClick={() => setPage(current+1)}><ChevronRight /></button>
       </div>
-    </footer>
+    </footer></>}
   </section>;
 }
 
@@ -177,7 +199,7 @@ function Workspace({ session, logout }) {
       {error ? <div role="alert">{error} <button onClick={() => refresh(v => v+1)}>Retry</button></div> : !catalog ?
         <p role="status">Loading {section.toLowerCase()}…</p> : <>
           {section === 'Inventory' && <Stats catalog={catalog} />}
-          <Table key={section} section={section} catalog={catalog} admin={admin} edit={edit} />
+          <Table key={section} section={section} catalog={catalog} admin={admin} edit={edit} session={session} logout={logout} />
           {editor && <Editor {...editor} catalog={catalog} session={session} close={() => setEditor(null)}
             saved={() => { setEditor(null); setCatalog(null); refresh(v => v+1); }} logout={() => logout('Session expired. Sign in again.')} />}
         </>}

@@ -34,9 +34,21 @@ function findById(id, db = prisma) {
   return db.order.findUnique({ where: { id }, include: orderDetailInclude });
 }
 
-function findMany({ status }, { skip, take }) {
+function orderWhere({ status, warehouseId, search }) {
+  const where = { status, warehouseId };
+  if (search) {
+    const text = { contains: search, mode: 'insensitive' };
+    where.OR = [{ orderNumber: text }, { warehouse: { name: text } },
+      { items: { some: { product: { OR: [{ sku: text }, { name: text }] } } } }];
+    const statuses = ['PENDING','CONFIRMED','CANCELLED','DISPATCHED'].filter(s => s.includes(search.toUpperCase()));
+    if (statuses.length) where.OR.push({ status: { in: statuses } });
+  }
+  return where;
+}
+
+function findMany(filters, { skip, take }) {
   return prisma.order.findMany({
-    where: status ? { status } : {},
+    where: orderWhere(filters),
     include: orderInclude,
     orderBy: { id: 'desc' },
     skip,
@@ -44,8 +56,8 @@ function findMany({ status }, { skip, take }) {
   });
 }
 
-function count({ status }) {
-  return prisma.order.count({ where: status ? { status } : {} });
+function count(filters) {
+  return prisma.order.count({ where: orderWhere(filters) });
 }
 
 // Conditional status change - ONE atomic SQL statement:

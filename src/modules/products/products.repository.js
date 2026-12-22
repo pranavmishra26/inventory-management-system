@@ -11,6 +11,7 @@ function buildWhere({ search, categoryId, active }) {
     where.OR = [
       { name: { contains: search, mode: 'insensitive' } },
       { sku: { contains: search, mode: 'insensitive' } },
+      { category: { name: { contains: search, mode: 'insensitive' } } },
     ];
   }
   if (categoryId !== undefined) where.categoryId = categoryId;

@@ -82,6 +82,9 @@ function endpoint(method, path, summary, roles, result, options = {}) {
     description: 'Optional. Retry with the same user, operation, key and payload to replay the original 201. Changed payload returns 409.',
   });
   const response = raw ? result : page ? object({ data: array(result), meta: ref('Pagination') }) : object({ data: result });
+  if (path === '/warehouses' && method === 'get') {
+    response.properties.meta = { ...ref('Pagination'), description: 'Returned if page or limit is provided.' };
+  }
   const responses = { [status]: { description: 'Success', content: json(response),
     headers: { 'X-Request-Id': { schema: string } } } };
   const codes = new Set([...errors, 500]);
@@ -128,6 +131,8 @@ for (const [base, name, mod, query, page] of [
   });
 }
 endpoint('delete','/products/{id}','Deactivate product',admin,ref('Product'));
+endpoint('get','/inventory/summary','Global dashboard totals',all,
+  object({ units: { type: 'string', pattern: '^[0-9]+$' }, products: integer, warehouses: integer }));
 endpoint('get','/inventory','List stock balances',all,ref('Inventory'),{ page: true, query: inventory.inventoryListQuery });
 endpoint('get','/inventory/{productId}/{warehouseId}','Get balance, including unstocked pairs',all,ref('Inventory'));
 const write = { key: true, status: 201, errors: [404,409] };

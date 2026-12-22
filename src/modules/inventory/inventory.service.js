@@ -100,4 +100,4 @@ async function listMovements({ page, limit, ...filters }) {
   return { data: rows, meta: buildMeta({ page, limit }, total) };
 }
 
-module.exports = { listInventory, getInventoryItem, stockIn, stockOut, transfer, listMovements };
+module.exports = { summary: inventoryRepository.summary, listInventory, getInventoryItem, stockIn, stockOut, transfer, listMovements };

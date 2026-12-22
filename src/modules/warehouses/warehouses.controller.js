@@ -1,7 +1,7 @@
 const warehousesService = require('./warehouses.service');
 
 async function list(req, res) {
-  res.json({ data: await warehousesService.listWarehouses(req.query) });
+  res.json(await warehousesService.listWarehouses(req.query));
 }
 
 async function getById(req, res) {

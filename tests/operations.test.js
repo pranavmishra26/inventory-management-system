@@ -17,7 +17,7 @@ test('Swagger serves a valid OpenAPI document with all operations', async () => 
   await request(app).get('/docs/').expect(200);
   const { body } = await request(app).get('/openapi.json').expect(200);
   expect(body.paths['/auth/register']).toBeUndefined();
-  expect(Object.values(body.paths).flatMap(path => Object.keys(path))).toHaveLength(32);
+  expect(Object.values(body.paths).flatMap(path => Object.keys(path))).toHaveLength(33);
   // Run the ESM parser in Node, outside Jest's CommonJS runtime.
   execFileSync(process.execPath, ['-e',
     "require('@apidevtools/swagger-parser').validate(require('./src/openapi')).catch(e => { console.error(e); process.exitCode = 1; })",

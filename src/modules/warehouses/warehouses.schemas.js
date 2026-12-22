@@ -1,5 +1,5 @@
 const { z } = require('zod');
-const { booleanQuery } = require('../../utils/commonSchemas');
+const { booleanQuery, searchQuery, paginationSchema } = require('../../utils/commonSchemas');
 
 const createWarehouseSchema = z.strictObject({
   name: z.string().trim().min(1, 'Name is required').max(100),
@@ -12,6 +12,9 @@ const updateWarehouseSchema = createWarehouseSchema
   .refine((body) => Object.keys(body).length > 0, 'Provide at least one field to update');
 
 const listWarehousesQuery = z.strictObject({
+  page: paginationSchema.shape.page.removeDefault().optional(),
+  limit: paginationSchema.shape.limit.removeDefault().optional(),
+  search: searchQuery,
   active: booleanQuery.optional(),
 });
 

@@ -20,7 +20,12 @@ async function movements(req, res) {
   res.json(await inventoryService.listMovements(req.query));
 }
 
+async function summary(req, res) {
+  res.json({ data: await inventoryService.summary() });
+}
+
 module.exports = {
+  summary,
   list, getOne, movements,
   stockIn: writeStock(inventoryService.stockIn),
   stockOut: writeStock(inventoryService.stockOut),

@@ -14,4 +14,6 @@ const paginationSchema = z.object({
 // (any non-empty string is truthy), so we accept exactly "true" / "false".
 const booleanQuery = z.enum(['true', 'false']).transform((v) => v === 'true');
 
-module.exports = { idParamSchema, paginationSchema, booleanQuery };
+const searchQuery = z.string().trim().min(1).max(100).optional();
+
+module.exports = { searchQuery, idParamSchema, paginationSchema, booleanQuery };

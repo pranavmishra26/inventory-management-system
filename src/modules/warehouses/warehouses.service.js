@@ -1,8 +1,16 @@
 const AppError = require('../../utils/AppError');
 const warehousesRepository = require('./warehouses.repository');
 
-function listWarehouses(filters) {
-  return warehousesRepository.findAll(filters);
+const { toSkipTake, buildMeta } = require('../../utils/pagination');
+
+async function listWarehouses({ page, limit, ...filters }) {
+  // Preserve the original unpaged response for selectors and existing clients.
+  if (page === undefined && limit === undefined) return { data: await warehousesRepository.findAll(filters) };
+  const paging = { page: page ?? 1, limit: limit ?? 20 };
+  const [data, total] = await Promise.all([
+    warehousesRepository.findAll(filters, toSkipTake(paging)), warehousesRepository.count(filters),
+  ]);
+  return { data, meta: buildMeta(paging, total) };
 }
 
 async function getWarehouse(id) {

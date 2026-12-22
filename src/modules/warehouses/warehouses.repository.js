@@ -1,10 +1,17 @@
 const prisma = require('../../config/prisma');
 
-function findAll({ active }) {
-  return prisma.warehouse.findMany({
-    where: active === undefined ? {} : { active },
-    orderBy: { name: 'asc' },
-  });
+function whereFor({ active, search }) {
+  if (!search) return { active };
+  const text = { contains: search, mode: 'insensitive' };
+  return { active, OR: [{ name: text }, { location: text }] };
+}
+
+function findAll(filters, pagination) {
+  return prisma.warehouse.findMany({ where: whereFor(filters), orderBy: { name: 'asc' }, ...pagination });
+}
+
+function count(filters) {
+  return prisma.warehouse.count({ where: whereFor(filters) });
 }
 
 function findById(id) {
@@ -19,4 +26,4 @@ function update(id, data) {
   return prisma.warehouse.update({ where: { id }, data });
 }
 
-module.exports = { findAll, findById, create, update };
+module.exports = { count, findAll, findById, create, update };

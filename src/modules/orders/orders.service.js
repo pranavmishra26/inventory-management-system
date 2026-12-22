@@ -36,10 +36,10 @@ async function getOrder(id, db) {
   return formatOrder(order);
 }
 
-async function listOrders({ page, limit, status }) {
+async function listOrders({ page, limit, ...filters }) {
   const [orders, total] = await Promise.all([
-    ordersRepository.findMany({ status }, toSkipTake({ page, limit })),
-    ordersRepository.count({ status }),
+    ordersRepository.findMany(filters, toSkipTake({ page, limit })),
+    ordersRepository.count(filters),
   ]);
   return { data: orders.map(formatOrder), meta: buildMeta({ page, limit }, total) };
 }

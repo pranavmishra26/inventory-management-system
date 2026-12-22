@@ -12,10 +12,14 @@ const movementInclude = {
   performedBy: { select: { id: true, name: true, email: true } },
 };
 
-function inventoryWhere({ productId, warehouseId }) {
+function inventoryWhere({ productId, warehouseId, search }) {
   const where = {};
   if (productId !== undefined) where.productId = productId;
   if (warehouseId !== undefined) where.warehouseId = warehouseId;
+  if (search) {
+    const text = { contains: search, mode: 'insensitive' };
+    where.OR = [{ product: { sku: text } }, { product: { name: text } }, { warehouse: { name: text } }];
+  }
   return where;
 }
 
@@ -68,8 +72,16 @@ function createMovement(data, db = prisma) {
   return db.stockMovement.create({ data, include: movementInclude });
 }
 
-function movementWhere({ productId, warehouseId, type }) {
-  const where = inventoryWhere({ productId, warehouseId });
+function movementWhere({ productId, warehouseId, type, search }) {
+  const where = inventoryWhere({ productId, warehouseId, search });
+  if (search) {
+    where.OR.push({ performedBy: { name: { contains: search, mode: 'insensitive' } } });
+    // The table displays the first eight digits of each UUID.
+    const uuid = search.match(/^(?:transfer )?([0-9a-f]{8})(?:-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$/i);
+    if (uuid) where.OR.push({ transferId: search.includes('-') ? search.slice(-36) : {
+      gte: uuid[1] + '-0000-0000-0000-000000000000', lte: uuid[1] + '-ffff-ffff-ffff-ffffffffffff',
+    } });
+  }
   if (type !== undefined) where.type = type;
   return where;
 }
@@ -88,7 +100,17 @@ function countMovements(filters) {
   return prisma.stockMovement.count({ where: movementWhere(filters) });
 }
 
+// One statement gives all three cards the same database snapshot.
+async function summary() {
+  const [row] = await prisma.$queryRaw`
+    SELECT (SELECT COALESCE(sum(quantity), 0)::text FROM inventory) AS units,
+           (SELECT count(*)::int FROM products) AS products,
+           (SELECT count(*)::int FROM warehouses) AS warehouses`;
+  return row;
+}
+
 module.exports = {
+  summary,
   findInventory,
   countInventory,
   findOne,
