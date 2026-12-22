@@ -16,7 +16,8 @@
     "admin:bootstrap": "node prisma/bootstrap.js",
     "dev:web": "vite frontend",
     "build": "vite build frontend",
-    "test:receipts": "node tests/receipts.js"
+    "test:receipts": "node tests/receipts.js",
+    "test:e2e": "playwright test"
   },
   "keywords": [
     "nodejs",
