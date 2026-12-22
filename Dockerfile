@@ -5,6 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-cert
 FROM base AS build
 COPY package*.json ./
 COPY prisma ./prisma
+COPY prisma.config.js ./
 RUN npm ci && npm run prisma:generate
 COPY src ./src
 

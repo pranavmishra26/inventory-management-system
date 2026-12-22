@@ -1,6 +1,7 @@
 **
 !package.json
 !package-lock.json
+!prisma.config.js
 !prisma/
 !prisma/**
 !src/

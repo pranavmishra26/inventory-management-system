@@ -29,10 +29,18 @@ function errorHandler(err, req, res, next) {
 
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     if (err.code === 'P2002') {
-      // Unique constraint violated (e.g. duplicate SKU). The driver tells us which field(s).
-      const fields = err.meta?.driverAdapterError?.cause?.constraint?.fields ?? err.meta?.target;
-      const which = Array.isArray(fields) ? fields.join(', ') : 'a unique field';
-      return send(res, 409, 'DUPLICATE_VALUE', `A record with this ${which} already exists`);
+      // The PG adapter can report the index instead of individual fields.
+      // Only expose names from public request schemas.
+      const fields = {
+        products_sku_key: 'sku',
+        warehouses_name_key: 'name',
+        categories_name_key: 'name',
+        users_email_key: 'email',
+      };
+      const index = err.meta?.driverAdapterError?.cause?.constraint?.index;
+      const field = fields[index];
+      const message = field ? `A record with this ${field} already exists` : 'A matching record already exists';
+      return send(res, 409, 'DUPLICATE_VALUE', message);
     }
     if (err.code === 'P2025') {
       return send(res, 404, 'NOT_FOUND', 'Record not found');
