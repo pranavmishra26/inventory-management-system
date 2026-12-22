@@ -9,7 +9,7 @@ async function resetDb() {
   await prisma.$transaction(async (tx) => {
     await verifyConnection(tx);
     await tx.$executeRaw`
-      TRUNCATE TABLE order_items, orders, stock_movements, inventory,
+      TRUNCATE TABLE idempotency_records, order_items, orders, stock_movements, inventory,
                      products, categories, warehouses, users
       RESTART IDENTITY CASCADE
     `;

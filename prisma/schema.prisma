@@ -53,6 +53,7 @@ model User {
   updatedAt    DateTime @updatedAt
 
   // Relation fields: not columns. They let us navigate from a user to their records.
+  replays IdempotencyRecord[]
   stockMovements StockMovement[]
   orders         Order[]
 
@@ -135,6 +136,8 @@ model Inventory {
 // ---------------------------------------------------------------------------
 
 model StockMovement {
+  transferId String? @db.Uuid
+  @@unique([transferId, type])
   id        Int          @id @default(autoincrement())
   type      MovementType
   quantity  Int // always positive; `type` gives the direction. CHECK (quantity > 0) in migration
@@ -187,4 +190,18 @@ model OrderItem {
 
   @@unique([orderId, productId]) // a product appears at most once per order
   @@map("order_items")
+}
+
+model IdempotencyRecord {
+  userId Int
+  user User @relation(fields: [userId], references: [id])
+  operation String @db.VarChar(40)
+  key String @db.VarChar(128)
+  requestHash String @db.Char(64)
+  status Int
+  body Json
+  createdAt DateTime @default(now())
+
+  @@id([userId, operation, key])
+  @@map("idempotency_records")
 }

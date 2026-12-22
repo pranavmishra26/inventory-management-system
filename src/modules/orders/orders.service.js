@@ -1,5 +1,6 @@
 const { Prisma } = require('@prisma/client');
 const { lockCatalog } = require('../inventory/catalogLocks');
+const { created } = require('../../utils/idempotency');
 const crypto = require('node:crypto');
 const prisma = require('../../config/prisma');
 const AppError = require('../../utils/AppError');
@@ -43,8 +44,9 @@ async function listOrders({ page, limit, status }) {
   return { data: orders.map(formatOrder), meta: buildMeta({ page, limit }, total) };
 }
 
-async function createOrder({ warehouseId, items }, user) {
-  return prisma.$transaction(async tx => {
+function createOrder(input, user, key) {
+  const { warehouseId, items } = input;
+  return created('orders.create', input, user, key, async tx => {
     const products = await lockCatalog(tx, items.map(i => i.productId), warehouseId);
     const order = await ordersRepository.createWithItems({
       orderNumber: generateOrderNumber(),

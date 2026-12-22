@@ -3,7 +3,7 @@ const AppError = require('../../utils/AppError');
 
 // Hold shared locks until the stock/order transaction commits. Concurrent readers
 // coexist, while an UPDATE of price or active must serialize with this decision.
-async function lockCatalog(tx, productIds, warehouseId, sourceId) {
+async function lockCatalog(tx, productIds, warehouseId, { sourceId, outbound = false } = {}) {
   const products = await tx.$queryRaw`
     SELECT id, sku, price, active FROM products
     WHERE id IN (${Prisma.join(productIds)}) ORDER BY id FOR SHARE`;
@@ -19,6 +19,7 @@ async function lockCatalog(tx, productIds, warehouseId, sourceId) {
   if (warehouses.length !== warehouseIds.length) {
     throw new AppError(404, 'WAREHOUSE_NOT_FOUND', 'Warehouse not found');
   }
+  if (outbound) return byId;
   const inactive = products.filter(p => !p.active).map(p => p.sku);
   if (inactive.length) {
     throw new AppError(409, 'PRODUCT_INACTIVE', 'Product is inactive', { skus: inactive });

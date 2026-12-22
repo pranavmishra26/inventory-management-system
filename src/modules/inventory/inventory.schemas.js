@@ -13,7 +13,7 @@ const inventoryItemParams = z.object({
   warehouseId: positiveId,
 });
 
-const stockChangeSchema = z.object({
+const stockChangeSchema = z.strictObject({
   productId: z.number().int().positive(),
   warehouseId: z.number().int().positive(),
   quantity: z
@@ -23,10 +23,17 @@ const stockChangeSchema = z.object({
     .max(1_000_000, 'Quantity is too large for a single movement'),
 });
 
+const transferSchema = z.strictObject({
+  productId: stockChangeSchema.shape.productId,
+  sourceWarehouseId: stockChangeSchema.shape.warehouseId,
+  destinationWarehouseId: stockChangeSchema.shape.warehouseId,
+  quantity: stockChangeSchema.shape.quantity,
+}).refine(x => x.sourceWarehouseId !== x.destinationWarehouseId, 'Warehouses must differ');
+
 const movementsQuery = paginationSchema.extend({
   productId: positiveId.optional(),
   warehouseId: positiveId.optional(),
   type: z.enum(['STOCK_IN', 'STOCK_OUT']).optional(),
 });
 
-module.exports = { inventoryListQuery, inventoryItemParams, stockChangeSchema, movementsQuery };
+module.exports = { transferSchema, inventoryListQuery, inventoryItemParams, stockChangeSchema, movementsQuery };

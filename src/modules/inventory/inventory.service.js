@@ -8,7 +8,8 @@
 // (Quantity > 0 is checked by Zod before we get here, and again by DB CHECK constraints.)
 
 const { lockCatalog } = require('./catalogLocks');
-const prisma = require('../../config/prisma');
+const { randomUUID } = require('node:crypto');
+const { created } = require('../../utils/idempotency');
 const AppError = require('../../utils/AppError');
 const { toSkipTake, buildMeta } = require('../../utils/pagination');
 const productsService = require('../products/products.service');
@@ -46,40 +47,57 @@ async function getInventoryItem(productId, warehouseId) {
   );
 }
 
-async function stockIn({ productId, warehouseId, quantity }, user) {
-  return prisma.$transaction(async (tx) => {
+function stockIn(input, user, key) {
+  const { productId, warehouseId, quantity } = input;
+  return created('stock.in', input, user, key, async tx => {
     await lockCatalog(tx, [productId], warehouseId);
     const inventory = await inventoryRepository.incrementStock(productId, warehouseId, quantity, tx);
     const movement = await inventoryRepository.createMovement(
-      { type: 'STOCK_IN', quantity, productId, warehouseId, performedById: user.id },
-      tx,
-    );
+      { type: 'STOCK_IN', quantity, productId, warehouseId, performedById: user.id }, tx);
     return { inventory, movement };
   });
 }
 
-// Removing stock from an inactive product/warehouse IS allowed (e.g. clearing out old stock).
-async function stockOut({ productId, warehouseId, quantity }, user) {
-  await loadProductAndWarehouse(productId, warehouseId);
+async function deduct(tx, productId, warehouseId, quantity) {
+  const ok = await inventoryRepository.decrementStockIfAvailable(productId, warehouseId, quantity, tx);
+  const row = await inventoryRepository.findOne(productId, warehouseId, tx);
+  if (!ok) {
+    throw new AppError(409, 'INSUFFICIENT_STOCK', 'Not enough stock to remove', {
+      productId, warehouseId, requested: quantity, available: row?.quantity ?? 0,
+    });
+  }
+  return row;
+}
 
-  return prisma.$transaction(async (tx) => {
-    const ok = await inventoryRepository.decrementStockIfAvailable(productId, warehouseId, quantity, tx);
-    if (!ok) {
-      const current = await inventoryRepository.findOne(productId, warehouseId, tx);
-      // Throwing inside $transaction rolls it back; errorHandler turns it into a 409.
-      throw new AppError(409, 'INSUFFICIENT_STOCK', 'Not enough stock to remove', {
-        productId,
-        warehouseId,
-        requested: quantity,
-        available: current ? current.quantity : 0,
-      });
-    }
+function stockOut(input, user, key) {
+  const { productId, warehouseId, quantity } = input;
+  return created('stock.out', input, user, key, async tx => {
+    await lockCatalog(tx, [productId], warehouseId, { outbound: true });
+    const inventory = await deduct(tx, productId, warehouseId, quantity);
     const movement = await inventoryRepository.createMovement(
-      { type: 'STOCK_OUT', quantity, productId, warehouseId, performedById: user.id },
-      tx,
-    );
-    const inventory = await inventoryRepository.findOne(productId, warehouseId, tx);
+      { type: 'STOCK_OUT', quantity, productId, warehouseId, performedById: user.id }, tx);
     return { inventory, movement };
+  });
+}
+
+function transfer(input, user, key) {
+  const { productId, sourceWarehouseId, destinationWarehouseId, quantity } = input;
+  return created('stock.transfer', input, user, key, async tx => {
+    await lockCatalog(tx, [productId], destinationWarehouseId, { sourceId: sourceWarehouseId });
+    // Acquire inventory locks in ascending warehouse order in both directions,
+    // including when the destination doesn't exist yet. Either write can roll back.
+    let source, destination;
+    for (const id of [sourceWarehouseId, destinationWarehouseId].sort((a, b) => a - b)) {
+      if (id === sourceWarehouseId) source = await deduct(tx, productId, id, quantity);
+      else destination = await inventoryRepository.incrementStock(productId, id, quantity, tx);
+    }
+    const transferId = randomUUID();
+    const common = { productId, quantity, transferId, performedById: user.id };
+    const outgoing = await inventoryRepository.createMovement(
+      { ...common, type: 'STOCK_OUT', warehouseId: sourceWarehouseId }, tx);
+    const incoming = await inventoryRepository.createMovement(
+      { ...common, type: 'STOCK_IN', warehouseId: destinationWarehouseId }, tx);
+    return { transferId, source, destination, movements: [outgoing, incoming] };
   });
 }
 
@@ -91,4 +109,4 @@ async function listMovements({ page, limit, ...filters }) {
   return { data: rows, meta: buildMeta({ page, limit }, total) };
 }
 
-module.exports = { listInventory, getInventoryItem, stockIn, stockOut, listMovements };
+module.exports = { listInventory, getInventoryItem, stockIn, stockOut, transfer, listMovements };

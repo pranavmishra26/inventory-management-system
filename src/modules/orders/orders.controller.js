@@ -9,7 +9,8 @@ async function getById(req, res) {
 }
 
 async function create(req, res) {
-  res.status(201).json({ data: await ordersService.createOrder(req.body, req.user) });
+  const result = await ordersService.createOrder(req.body, req.user, req.get('Idempotency-Key'));
+  res.status(result.status).json(result.body);
 }
 
 async function confirm(req, res) {

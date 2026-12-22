@@ -9,16 +9,20 @@ async function getOne(req, res) {
   res.json({ data: await inventoryService.getInventoryItem(productId, warehouseId) });
 }
 
-async function stockIn(req, res) {
-  res.status(201).json({ data: await inventoryService.stockIn(req.body, req.user) });
-}
-
-async function stockOut(req, res) {
-  res.status(201).json({ data: await inventoryService.stockOut(req.body, req.user) });
+function writeStock(action) {
+  return async (req, res) => {
+    const result = await action(req.body, req.user, req.get('Idempotency-Key'));
+    res.status(result.status).json(result.body);
+  };
 }
 
 async function movements(req, res) {
   res.json(await inventoryService.listMovements(req.query));
 }
 
-module.exports = { list, getOne, stockIn, stockOut, movements };
+module.exports = {
+  list, getOne, movements,
+  stockIn: writeStock(inventoryService.stockIn),
+  stockOut: writeStock(inventoryService.stockOut),
+  transfer: writeStock(inventoryService.transfer),
+};
