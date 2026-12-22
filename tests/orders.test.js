@@ -235,3 +235,111 @@ describe('Inventory invariant across the whole app', () => {
     expect(await stockOf(keyboard)).toBe(0);
   });
 });
+const cancel = (id, token = staff.token) => request(app).post('/orders/' + id + '/cancel').set(auth(token));
+const pending = async () => (await createOrder(staff.token, [{ productId: mouse.id, quantity: 2 }])).body.data;
+
+test('line prices and decimal totals are server snapshots on create, list and detail', async () => {
+  await prisma.product.update({ where: { id: mouse.id }, data: { price: '0.29' } });
+  expect((await createOrder(staff.token, [{ productId: mouse.id, quantity: 1, unitPrice: 5 }])).status).toBe(400);
+  const order = await pending();
+  expect(order.total).toBe('0.58');
+  await prisma.product.update({ where: { id: mouse.id }, data: { price: 8 } });
+  const detail = await request(app).get('/orders/' + order.id).set(auth(admin.token));
+  expect(detail.body.data.items[0].unitPrice).toBe('0.29');
+  const list = await request(app).get('/orders').set(auth(staff.token));
+  expect(list.body.data[0].total).toBe('0.58');
+  expect((await confirm(staff.token, order.id)).body.data.total).toBe('0.58');
+});
+
+test('pending cancellation is final and does not move stock', async () => {
+  const { id } = await pending();
+  expect((await cancel(id, viewer.token)).status).toBe(403);
+  expect((await cancel(id)).body.data.status).toBe('CANCELLED');
+  expect((await confirm(admin.token, id)).status).toBe(409);
+  expect((await cancel(id)).status).toBe(409);
+  expect(await prisma.stockMovement.count()).toBe(0);
+  expect(await stockOf(mouse)).toBe(10);
+});
+
+test('confirmed cancellation restores each line once even after deactivation', async () => {
+  const { id } = (await createOrder(staff.token, [
+    { productId: mouse.id, quantity: 2 }, { productId: keyboard.id, quantity: 3 },
+  ])).body.data;
+  await confirm(staff.token, id).expect(200);
+  await prisma.product.updateMany({ data: { active: false } });
+  await prisma.warehouse.updateMany({ data: { active: false } });
+  const results = await Promise.all(Array.from({ length: 4 }, () => cancel(id, admin.token)));
+  expect(results.map(r => r.status).sort()).toEqual([200,409,409,409]);
+  expect(await stockOf(mouse)).toBe(10);
+  expect(await stockOf(keyboard)).toBe(3);
+  expect(await prisma.stockMovement.count({ where: { type: 'STOCK_IN', orderId: id, performedById: admin.user.id } })).toBe(2);
+});
+
+test('failure recording a restoration rolls back status and quantity', async () => {
+  const { id } = await pending();
+  await confirm(staff.token, id).expect(200);
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  jest.spyOn(inventoryRepository, 'createMovement').mockRejectedValueOnce(Error('fail'));
+  await cancel(id).expect(500);
+  expect(await stockOf(mouse)).toBe(8);
+  expect((await prisma.order.findUnique({ where: { id } })).status).toBe('CONFIRMED');
+  expect(await prisma.stockMovement.count()).toBe(1);
+});
+
+test('dispatch and cancellation are mutually exclusive', async () => {
+  const { id } = await pending();
+  await confirm(staff.token, id).expect(200);
+  const [shipped, cancelled] = await Promise.all([dispatch(staff.token, id), cancel(id)]);
+  expect([shipped.status, cancelled.status].sort()).toEqual([200,409]);
+  const sent = shipped.status === 200;
+  expect((await prisma.order.findUnique({ where: { id } })).status).toBe(sent ? 'DISPATCHED' : 'CANCELLED');
+  expect(await stockOf(mouse)).toBe(sent ? 8 : 10);
+  expect(await prisma.stockMovement.count()).toBe(sent ? 1 : 2);
+});
+
+test('a dispatched order cannot be cancelled', async () => {
+  const { id } = await pending();
+  await confirm(staff.token, id).expect(200);
+  await dispatch(staff.token, id).expect(200);
+  await cancel(id).expect(409);
+  expect(await stockOf(mouse)).toBe(8);
+});
+
+test('confirmation racing cancellation cannot leave a deduction behind', async () => {
+  const { id } = await pending();
+  const [a,b] = await Promise.all([confirm(staff.token, id), cancel(id)]);
+  expect([200,409]).toContain(a.status);
+  expect(b.body.data.status).toBe('CANCELLED');
+  expect(await stockOf(mouse)).toBe(10);
+  expect(await prisma.stockMovement.count()).toBe(a.status === 200 ? 2 : 0);
+});
+
+test.each(['product','warehouse'])('writes wait for concurrent %s deactivation and recheck', async model => {
+  const { id } = await pending();
+  const productId = mouse.id;
+  const warehouseId = jaipur.id;
+  let responses;
+  await prisma.$transaction(async tx => {
+    await tx[model].update({ where: { id: model === 'product' ? productId : warehouseId }, data: { active: false } });
+    responses = Promise.all([
+      confirm(staff.token, id),
+      createOrder(staff.token, [{ productId, quantity: 1 }]),
+      request(app).post('/stock/in').set(auth(staff.token)).send({ productId, warehouseId, quantity: 1 }),
+    ]);
+    // Observe three lock waiters instead of relying on a fixed sleep.
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      const [row] = await tx.$queryRaw`
+        SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
+      if (row.waiting >= 3) return;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    throw Error('Expected all three writes to wait for deactivation');
+  });
+  expect((await responses).map(r => r.status)).toEqual([409,409,409]);
+  expect(await prisma.order.count({ where: { status: 'PENDING' } })).toBe(1);
+  expect(await prisma.stockMovement.count()).toBe(0);
+  await request(app).post('/stock/out').set(auth(staff.token)).send({ productId, warehouseId, quantity: 1 }).expect(201);
+});
+

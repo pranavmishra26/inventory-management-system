@@ -1,18 +1,9 @@
-// Order business rules.
-//
-// Lifecycle:  PENDING --confirm--> CONFIRMED --dispatch--> DISPATCHED
-//   - Creating an order does NOT touch stock (a PENDING order reserves nothing).
-//   - Confirming checks stock, deducts it and writes STOCK_OUT movements - all in ONE transaction.
-//   - Dispatching is a status change only (stock already left inventory at confirmation).
-
+const { Prisma } = require('@prisma/client');
+const { lockCatalog } = require('../inventory/catalogLocks');
 const crypto = require('node:crypto');
 const prisma = require('../../config/prisma');
 const AppError = require('../../utils/AppError');
 const { toSkipTake, buildMeta } = require('../../utils/pagination');
-const warehousesService = require('../warehouses/warehouses.service');
-const productsService = require('../products/products.service');
-// Used directly (not via inventory.service) because confirmation must run the stock
-// queries on OUR transaction client `tx`, alongside the order status change.
 const inventoryRepository = require('../inventory/inventory.repository');
 const ordersRepository = require('./orders.repository');
 
@@ -29,10 +20,19 @@ function generateOrderNumber() {
   return `ORD-${date}-${random}`;
 }
 
+function formatOrder(order) {
+  let total = new Prisma.Decimal(0);
+  const items = order.items.map(item => {
+    total = total.plus(item.unitPrice.times(item.quantity));
+    return { ...item, unitPrice: item.unitPrice.toFixed(2) };
+  });
+  return { ...order, items, total: total.toFixed(2) };
+}
+
 async function getOrder(id, db) {
   const order = await ordersRepository.findById(id, db);
   if (!order) throw new AppError(404, 'ORDER_NOT_FOUND', `Order ${id} not found`);
-  return order;
+  return formatOrder(order);
 }
 
 async function listOrders({ page, limit, status }) {
@@ -40,22 +40,21 @@ async function listOrders({ page, limit, status }) {
     ordersRepository.findMany({ status }, toSkipTake({ page, limit })),
     ordersRepository.count({ status }),
   ]);
-  return { data: orders, meta: buildMeta({ page, limit }, total) };
+  return { data: orders.map(formatOrder), meta: buildMeta({ page, limit }, total) };
 }
 
 async function createOrder({ warehouseId, items }, user) {
-  const warehouse = await warehousesService.getWarehouse(warehouseId); // 404 if missing
-  if (!warehouse.active) {
-    throw new AppError(409, 'WAREHOUSE_INACTIVE', `Warehouse "${warehouse.name}" is inactive`);
-  }
-
-  await productsService.findActiveProductsOrThrow(items.map((item) => item.productId));
-
-  return ordersRepository.createWithItems({
-    orderNumber: generateOrderNumber(),
-    warehouseId,
-    createdById: user.id,
-    items,
+  return prisma.$transaction(async tx => {
+    const products = await lockCatalog(tx, items.map(i => i.productId), warehouseId);
+    const order = await ordersRepository.createWithItems({
+      orderNumber: generateOrderNumber(),
+      warehouseId,
+      createdById: user.id,
+      items: items.map(({ productId, quantity }) => ({
+        productId, quantity, unitPrice: products.get(productId).price,
+      })),
+    }, tx);
+    return formatOrder(order);
   });
 }
 
@@ -73,20 +72,15 @@ async function transitionStatus(id, to, db) {
   }
 }
 
-// THE core flow. Everything inside $transaction commits together or rolls back together:
-//   BEGIN
-//     1. PENDING -> CONFIRMED (conditional update, so it can only happen once)
-//     2. check every item's stock; if anything is short -> throw -> ROLLBACK
-//     3. for each item: conditional stock decrement + STOCK_OUT movement linked to the order
-//   COMMIT
 async function confirmOrder(id, user) {
-  await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     await transitionStatus(id, 'CONFIRMED', tx);
 
     const order = await getOrder(id, tx);
     // Items come back sorted by productId (see orders.repository). Two orders that share
     // products therefore lock inventory rows in the same order, which avoids deadlocks.
     const { items } = order;
+    await lockCatalog(tx, items.map(i => i.productId), order.warehouseId);
 
     // Step 2: check all items first so the error can list every shortage at once.
     const shortages = [];
@@ -127,14 +121,37 @@ async function confirmOrder(id, user) {
         tx,
       );
     }
+    return getOrder(id, tx);
   });
-
-  return getOrder(id); // read the committed result
 }
 
 async function dispatchOrder(id) {
-  await transitionStatus(id, 'DISPATCHED'); // single atomic statement, no transaction needed
-  return getOrder(id);
+  return prisma.$transaction(async tx => {
+    await transitionStatus(id, 'DISPATCHED', tx);
+    return getOrder(id, tx);
+  });
 }
 
-module.exports = { listOrders, getOrder, createOrder, confirmOrder, dispatchOrder };
+async function cancelOrder(id, user) {
+  return prisma.$transaction(async tx => {
+    // Read the previous state under the same row lock used by confirm/dispatch.
+    const from = await ordersRepository.lockStatus(id, tx);
+    if (!from) throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found');
+    if (!['PENDING', 'CONFIRMED'].includes(from)) {
+      throw new AppError(409, 'INVALID_STATUS_TRANSITION', 'Only pending or confirmed orders can be cancelled');
+    }
+    await ordersRepository.updateStatusIf(id, from, 'CANCELLED', tx);
+    if (from === 'CONFIRMED') {
+      const { warehouseId, items } = await getOrder(id, tx);
+      for (const { productId, quantity } of items) {
+        await inventoryRepository.incrementStock(productId, warehouseId, quantity, tx);
+        await inventoryRepository.createMovement({
+          type: 'STOCK_IN', orderId: id, performedById: user.id, warehouseId, productId, quantity,
+        }, tx);
+      }
+    }
+    return getOrder(id, tx);
+  });
+}
+
+module.exports = { listOrders, getOrder, createOrder, confirmOrder, dispatchOrder, cancelOrder };

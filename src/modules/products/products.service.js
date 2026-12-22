@@ -24,19 +24,7 @@ async function findProductOrThrow(id) {
 }
 
 // Used by orders: loads several products and fails if any are missing (404) or inactive (409).
-async function findActiveProductsOrThrow(ids) {
-  const products = await productsRepository.findByIds(ids);
-  const found = new Set(products.map((p) => p.id));
-  const missing = ids.filter((id) => !found.has(id));
-  if (missing.length > 0) {
-    throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Some products do not exist', { productIds: missing });
-  }
-  const inactive = products.filter((p) => !p.active).map((p) => p.sku);
-  if (inactive.length > 0) {
-    throw new AppError(409, 'PRODUCT_INACTIVE', 'Inactive products cannot be ordered', { skus: inactive });
-  }
-  return products;
-}
+
 
 async function getProduct(id) {
   return format(await findProductOrThrow(id));
@@ -68,5 +56,5 @@ module.exports = {
   updateProduct,
   deactivateProduct,
   findProductOrThrow,
-  findActiveProductsOrThrow,
+
 };

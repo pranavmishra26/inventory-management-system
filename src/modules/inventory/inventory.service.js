@@ -7,6 +7,7 @@
 //   - every change writes a StockMovement in the SAME transaction as the quantity change
 // (Quantity > 0 is checked by Zod before we get here, and again by DB CHECK constraints.)
 
+const { lockCatalog } = require('./catalogLocks');
 const prisma = require('../../config/prisma');
 const AppError = require('../../utils/AppError');
 const { toSkipTake, buildMeta } = require('../../utils/pagination');
@@ -46,18 +47,8 @@ async function getInventoryItem(productId, warehouseId) {
 }
 
 async function stockIn({ productId, warehouseId, quantity }, user) {
-  const { product, warehouse } = await loadProductAndWarehouse(productId, warehouseId);
-
-  if (!product.active) {
-    throw new AppError(409, 'PRODUCT_INACTIVE', `Product ${product.sku} is inactive and cannot receive stock`);
-  }
-  if (!warehouse.active) {
-    throw new AppError(409, 'WAREHOUSE_INACTIVE', `Warehouse "${warehouse.name}" is inactive and cannot receive stock`);
-  }
-
-  // Both writes succeed together or not at all (BEGIN ... COMMIT / ROLLBACK).
-  // Without this, a crash between them could leave stock that has no history record.
   return prisma.$transaction(async (tx) => {
+    await lockCatalog(tx, [productId], warehouseId);
     const inventory = await inventoryRepository.incrementStock(productId, warehouseId, quantity, tx);
     const movement = await inventoryRepository.createMovement(
       { type: 'STOCK_IN', quantity, productId, warehouseId, performedById: user.id },

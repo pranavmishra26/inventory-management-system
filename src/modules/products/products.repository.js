@@ -37,9 +37,7 @@ function findById(id) {
 }
 
 // WHERE id IN (...) - one query for many products.
-function findByIds(ids) {
-  return prisma.product.findMany({ where: { id: { in: ids } } });
-}
+
 
 function create(data) {
   return prisma.product.create({ data, include: withCategory });
@@ -49,4 +47,4 @@ function update(id, data) {
   return prisma.product.update({ where: { id }, data, include: withCategory });
 }
 
-module.exports = { findMany, count, findById, findByIds, create, update };
+module.exports = { findMany, count, findById, create, update };

@@ -36,6 +36,7 @@ enum OrderStatus {
   PENDING
   CONFIRMED
   DISPATCHED
+  CANCELLED
 }
 
 // ---------------------------------------------------------------------------
@@ -145,7 +146,7 @@ model StockMovement {
   warehouse     Warehouse @relation(fields: [warehouseId], references: [id])
   performedById Int
   performedBy   User      @relation(fields: [performedById], references: [id])
-  orderId       Int? // set only when a STOCK_OUT was caused by confirming an order
+  orderId       Int?
   order         Order?    @relation(fields: [orderId], references: [id])
 
   @@index([productId, warehouseId]) // movement history for a product / product+warehouse
@@ -175,6 +176,7 @@ model Order {
 }
 
 model OrderItem {
+  unitPrice Decimal @db.Decimal(10, 2)
   id       Int @id @default(autoincrement())
   quantity Int // CHECK (quantity > 0) in migration
 

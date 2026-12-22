@@ -16,4 +16,6 @@ router.get('/:id', validate({ params: idParamSchema }), controller.getById);
 router.post('/:id/confirm', validate({ params: idParamSchema }), controller.confirm);
 router.post('/:id/dispatch', validate({ params: idParamSchema }), controller.dispatch);
 
+router.post('/:id/cancel', validate({ params: idParamSchema }), controller.cancel);
+
 module.exports = router;

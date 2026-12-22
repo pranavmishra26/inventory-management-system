@@ -1,7 +1,7 @@
 const { z } = require('zod');
 const { paginationSchema } = require('../../utils/commonSchemas');
 
-const orderItemSchema = z.object({
+const orderItemSchema = z.strictObject({
   productId: z.number().int().positive(),
   quantity: z
     .number({ error: 'Quantity must be a number' })
@@ -10,7 +10,7 @@ const orderItemSchema = z.object({
     .max(1_000_000),
 });
 
-const createOrderSchema = z.object({
+const createOrderSchema = z.strictObject({
   warehouseId: z.number().int().positive(),
   items: z
     .array(orderItemSchema)
@@ -23,7 +23,7 @@ const createOrderSchema = z.object({
 });
 
 const listOrdersQuery = paginationSchema.extend({
-  status: z.enum(['PENDING', 'CONFIRMED', 'DISPATCHED']).optional(),
+  status: z.enum(['PENDING', 'CONFIRMED', 'DISPATCHED', 'CANCELLED']).optional(),
 });
 
 module.exports = { createOrderSchema, listOrdersQuery };

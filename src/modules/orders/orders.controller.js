@@ -20,4 +20,8 @@ async function dispatch(req, res) {
   res.json({ data: await ordersService.dispatchOrder(req.params.id) });
 }
 
-module.exports = { list, getById, create, confirm, dispatch };
+async function cancel(req, res) {
+  res.json({ data: await ordersService.cancelOrder(req.params.id, req.user) });
+}
+
+module.exports = { list, getById, create, confirm, dispatch, cancel };

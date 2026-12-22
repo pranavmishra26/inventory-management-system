@@ -23,13 +23,13 @@ const orderDetailInclude = {
 
 // Nested write: the order row and all its item rows are inserted by one Prisma call,
 // which Prisma runs in a single transaction.
-function createWithItems({ orderNumber, warehouseId, createdById, items }) {
-  return prisma.order.create({
+function createWithItems({ orderNumber, warehouseId, createdById, items }, tx) {
+  return tx.order.create({
     data: {
       orderNumber,
       warehouseId,
       createdById,
-      items: { create: items.map(({ productId, quantity }) => ({ productId, quantity })) },
+      items: { create: items },
     },
     include: orderInclude,
   });
@@ -65,4 +65,9 @@ async function updateStatusIf(id, from, to, db = prisma) {
   return result.count === 1;
 }
 
-module.exports = { createWithItems, findById, findMany, count, updateStatusIf };
+async function lockStatus(id, tx) {
+  const [row] = await tx.$queryRaw`SELECT status::text FROM orders WHERE id = ${id} FOR UPDATE`;
+  return row?.status;
+}
+
+module.exports = { lockStatus, createWithItems, findById, findMany, count, updateStatusIf };
