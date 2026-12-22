@@ -5,4 +5,3 @@ const result = spawnSync(process.execPath, [require('node:path').resolve('node_m
 });
 if (result.error) throw result.error;
 process.exitCode = result.status ?? 1;
-

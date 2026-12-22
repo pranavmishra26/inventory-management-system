@@ -1,439 +1,224 @@
-# Inventory Management System — REST API
+# Inventory Management System
 
-A backend for tracking products, stock levels across multiple warehouses, and customer orders.
-Built with **Node.js, Express, PostgreSQL and Prisma**.
+A Node.js API and a small React console for keeping warehouse balances, order status and movement history consistent. The project extends the original Express application. PostgreSQL handles synchronization, uniqueness and rollback. One application process serves the API, Swagger and the built frontend.
 
-The focus is on correct inventory business logic rather than on breadth of features:
-stock can never go negative, every stock change leaves an audit record, and confirming an
-order deducts stock atomically inside a database transaction.
+**Verified locally** · 78 tests passed across eight suites. A separate 160-request first-receipt run saved 160 units and 160 movements. See the [verification report](docs/VERIFICATION.md) for the baseline, residual dependency findings and limits of these results. This is a production-oriented portfolio project with no production operating history.
 
-> This is a learning / portfolio project. It is a single, modular Express application with one
-> PostgreSQL database — not a distributed system — and it is not production-hardened
-> (see [Limitations](#limitations)).
+![Inventory console showing the example opening balances](docs/inventory.png)
 
----
+## Run locally
 
-## Contents
+Use Node.js 24, npm and PostgreSQL 18 for the tested configuration. Run commands from the project root. Use a dedicated empty application database owned by your application role for local development. The role needs schema creation rights to deploy migrations. Keep the test database separate.
 
-- [Features](#features)
-- [Tech stack](#tech-stack)
-- [Architecture](#architecture)
-- [Domain model](#domain-model)
-- [Authentication & authorization](#authentication--authorization)
-- [Inventory & stock movements](#inventory--stock-movements)
-- [Order workflow](#order-workflow)
-- [Transactions & concurrency](#transactions--concurrency)
-- [API reference](#api-reference)
-- [Getting started](#getting-started)
-- [Testing](#testing)
-- [Limitations](#limitations)
-- [Possible future improvements](#possible-future-improvements)
+1. Run `npm ci` and `npm run prisma:generate`. All client and server packages share one lockfile.
+2. Copy `.env.example` to `.env`. Set `DATABASE_URL` to your PostgreSQL connection string. Percent-encode special characters in its password. Set `JWT_SECRET` to a private random value. Generate one locally with `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. The default lifetime is `1h`, and `PORT` defaults to 3000. Leave `POSTGRES_PASSWORD` blank unless using Compose.
+3. Run `npm run db:deploy` to apply the versioned migrations. Preserve backups before upgrading any database that contains important data. The initial migration is unchanged. Avoid `db push` because the SQL migrations also install check constraints and backfill old lines.
+4. Bootstrap the first administrator as described below. For a local demo, run `npm run db:seed` after bootstrap to create categories, warehouses, products and opening stock. Repeating the seed leaves existing balances alone. It creates no users and refuses production mode.
+5. Run `npm run build` followed by `npm start`. Open [the console](http://localhost:3000/). For development, run `npm run dev` and `npm run dev:web` in separate terminals. Vite prints its local URL and proxies API requests to Express. Rebuild before serving frontend changes through Express.
 
----
+### First administrator
 
-## Features
+Use a private terminal on a trusted machine. The bootstrap command reads temporary environment variables. Keep the password out of command arguments, source files, logs and permanent configuration. Choose 12 or more characters within bcrypt's 72 UTF-8 byte limit. The optional `ADMIN_NAME` defaults to Administrator.
 
-- **Users & auth** — registration, login, bcrypt password hashing, JWT authentication,
-  three roles (`ADMIN`, `STAFF`, `VIEWER`) with role-based authorization.
-- **Catalog** — categories, products (unique SKU, positive price, search/filter/pagination,
-  soft delete), warehouses (activate/deactivate).
-- **Multi-warehouse inventory** — stock is stored per *(product, warehouse)*, not on the product.
-- **Stock in / stock out** — with business rules (no negative stock, inactive products or
-  warehouses cannot receive stock, quantities must be positive).
-- **Stock movement history** — every change writes an append-only `STOCK_IN` / `STOCK_OUT`
-  record showing who made it and, for order deductions, which order caused it.
-- **Orders** — `PENDING → CONFIRMED → DISPATCHED`. Confirming checks stock, deducts it and
-  records movements in a single transaction; invalid status transitions are rejected.
-- **Validation & errors** — Zod request validation and one centralized error handler with
-  consistent JSON error responses and correct HTTP status codes.
-- **Tests** — 48 integration tests (Jest + Supertest) against a real PostgreSQL database,
-  including concurrency and rollback tests.
-- **Postman collection** — a ready-made end-to-end walkthrough in `postman/`.
+PowerShell 7 example
 
-## Tech stack
-
-| Concern | Choice |
-|---|---|
-| Runtime / framework | Node.js (≥ 20), Express 5 |
-| Database | PostgreSQL |
-| ORM / migrations | Prisma 6 (`engineType = "client"` with the `@prisma/adapter-pg` driver adapter) |
-| Validation | Zod |
-| Auth | JSON Web Tokens (`jsonwebtoken`), `bcryptjs` |
-| Testing | Jest, Supertest |
-| Config | `dotenv` |
-
-Plain JavaScript (CommonJS) — no TypeScript, no build step.
-
-## Architecture
-
-A layered, modular monolith. Every feature module follows the same path:
-
-```
-HTTP request
-   │
-   ▼
-Router            *.routes.js       URL + method → middleware chain → controller
-   │  middleware: authenticate → authorize(roles) → validate(zod schema)
-   ▼
-Controller        *.controller.js   reads req, calls the service, sends the response
-   ▼
-Service           *.service.js      business rules, transactions
-   ▼
-Repository        *.repository.js   Prisma queries only
-   ▼
-Prisma Client → PostgreSQL
-
-Any thrown error → centralized errorHandler → consistent JSON error response
-```
-
-```
-src/
-├── app.js                  builds the Express app (used by server.js and by tests)
-├── server.js               checks the DB connection, then starts listening
-├── config/                 env.js (validated env vars), prisma.js (single Prisma client)
-├── middleware/             authenticate, authorize, validate, notFound, errorHandler
-├── utils/                  AppError, jwt, pagination, shared Zod schemas
-└── modules/
-    ├── auth/               register, login
-    ├── users/              admin user management
-    ├── categories/
-    ├── products/
-    ├── warehouses/
-    ├── inventory/          inventory reads (/inventory) + stock in/out & movements (/stock)
-    └── orders/
-prisma/
-├── schema.prisma           data model
-├── migrations/             SQL migrations (includes hand-written CHECK constraints)
-└── seed.js                 development data
-tests/                      Jest + Supertest integration tests
-postman/                    Postman collection
-```
-
-Design notes:
-
-- Controllers contain no business logic and no `try/catch`. Services throw `AppError`
-  (status + code + message); Express 5 forwards thrown/rejected errors to `errorHandler`.
-- Repository write functions accept an optional transaction client (`tx`) so a service can
-  run several repository calls inside one `prisma.$transaction`.
-- Nothing that other records reference is ever hard-deleted. Products and warehouses are
-  deactivated, and stock movements cannot be edited or deleted through the API.
-
-## Domain model
-
-```
-Category 1 ── * Product
-Product  * ── * Warehouse       through Inventory (productId, warehouseId, quantity)
-Product  1 ── * StockMovement * ── 1 Warehouse
-User     1 ── * StockMovement   (performedBy)
-User     1 ── * Order           (createdBy)
-Warehouse 1 ── * Order          (the warehouse the order is fulfilled from)
-Order    1 ── * OrderItem * ── 1 Product
-Order    1 ── * StockMovement   (STOCK_OUT records created when the order was confirmed)
-```
-
-| Table | Purpose / key constraints |
-|---|---|
-| `users` | `email` unique; `role` enum `ADMIN / STAFF / VIEWER`; only the bcrypt hash is stored |
-| `categories` | `name` unique |
-| `products` | `sku` unique; `price DECIMAL(10,2)` with `CHECK (price > 0)`; `active` flag |
-| `warehouses` | `name` unique; `active` flag |
-| `inventory` | one row per (product, warehouse) — `UNIQUE(productId, warehouseId)`; `CHECK (quantity >= 0)` |
-| `stock_movements` | `type` enum `STOCK_IN / STOCK_OUT`; `CHECK (quantity > 0)`; `performedById`; optional `orderId` |
-| `orders` | `orderNumber` unique; `status` enum `PENDING / CONFIRMED / DISPATCHED`; `warehouseId`; `createdById` |
-| `order_items` | `UNIQUE(orderId, productId)`; `CHECK (quantity > 0)` |
-
-Foreign keys use `RESTRICT` (a referenced row cannot be deleted), except order items, which
-are deleted with their order. Foreign-key columns that are filtered on are indexed.
-The CHECK constraints are added by hand in the initial migration, because Prisma's schema
-language cannot express them. They back up the service-layer rules at the database level.
-
-## Authentication & authorization
-
-- **Register** (`POST /auth/register`) always creates a `VIEWER`. A role in the request body
-  is ignored. Passwords are hashed with bcrypt (cost 10) and never returned.
-- **Login** (`POST /auth/login`) returns a signed JWT (`sub` = user id, `role`, `exp`).
-  A wrong password and an unknown email return the same `401`, so the login form cannot be
-  used to discover registered emails.
-- **`authenticate` middleware** verifies the `Authorization: Bearer <token>` header and loads
-  the user from the database on every request, so a role change or a deleted user takes
-  effect immediately rather than when the token expires.
-- **`authorize(...roles)` middleware** returns `403` if the user's role is not allowed.
-- The first ADMIN comes from the seed script. Admins promote users with
-  `PATCH /users/:id/role`, and cannot change their own role (prevents admin lock-out).
-
-| Capability | ADMIN | STAFF | VIEWER |
-|---|:-:|:-:|:-:|
-| Read products, categories, warehouses, inventory | ✅ | ✅ | ✅ |
-| Create/update products, categories, warehouses | ✅ | ❌ | ❌ |
-| Stock in / stock out, view movement history | ✅ | ✅ | ❌ |
-| Create, view, confirm, dispatch orders | ✅ | ✅ | ❌ |
-| Manage users | ✅ | ❌ | ❌ |
-
-## Inventory & stock movements
-
-Inventory is **current state**; stock movements are **history**. Every change to an
-inventory row writes a movement in the same transaction, so for every (product, warehouse):
-
-```
-inventory.quantity  ==  Σ STOCK_IN.quantity  −  Σ STOCK_OUT.quantity
-```
-
-(The test suite checks this invariant after a mix of stock-ins, stock-outs and orders.)
-
-**Stock in** (`POST /stock/in`):
-1. The product and warehouse must exist (`404`) and both must be active (`409`).
-2. In a transaction: upsert the inventory row (`INSERT … ON CONFLICT DO UPDATE SET quantity = quantity + n`)
-   and create a `STOCK_IN` movement.
-
-**Stock out** (`POST /stock/out`):
-1. The product and warehouse must exist (`404`). Removing stock from an inactive product or
-   warehouse is allowed, so old stock can be cleared out.
-2. In a transaction: a *conditional* decrement,
-   `UPDATE inventory SET quantity = quantity - n WHERE … AND quantity >= n`.
-   If no row was updated, respond `409 INSUFFICIENT_STOCK` with `requested` and `available`.
-   Otherwise create a `STOCK_OUT` movement.
-
-## Order workflow
-
-```
-POST /orders                 → PENDING      (validates products/warehouse; does NOT touch stock)
-POST /orders/:id/confirm     → CONFIRMED    (checks + deducts stock, writes STOCK_OUT movements)
-POST /orders/:id/dispatch    → DISPATCHED   (status change only)
-```
-
-- An order is fulfilled from **one warehouse** (`warehouseId`) and has one or more items.
-  The same product cannot appear twice in an order.
-- A `PENDING` order reserves nothing. Stock is committed only at confirmation.
-- Any other transition (dispatching a `PENDING` order, confirming twice, confirming a
-  `DISPATCHED` order) returns `409 INVALID_STATUS_TRANSITION`.
-
-**Confirmation, step by step (one database transaction):**
-
-```
-BEGIN
-  1. UPDATE orders SET status='CONFIRMED' WHERE id=? AND status='PENDING'
-       0 rows → 404 (no such order) or 409 (wrong status)
-  2. For every item, read the available stock.
-       any shortage → 409 INSUFFICIENT_STOCK listing every short item → ROLLBACK
-  3. For every item (in productId order):
-       conditional decrement (quantity >= n) → if it fails → 409 → ROLLBACK
-       INSERT STOCK_OUT movement (orderId, performedBy)
-COMMIT
-```
-
-If anything fails at any step, including an unexpected database error half-way through,
-the status change, all deductions and all movements are rolled back together.
-
-## Transactions & concurrency
-
-| Risk | How it is handled |
-|---|---|
-| Stock changes without a history record (or the reverse) | Inventory update and movement insert share one `prisma.$transaction` |
-| Two requests remove the same stock at once | The check and the write are one conditional `UPDATE … WHERE quantity >= n`. PostgreSQL row locking makes the second request re-check against the new value |
-| An order confirmed twice at the same moment | Status change is a conditional `UPDATE … WHERE status = 'PENDING'`, so only one request can win |
-| Partial confirmation (item 1 deducted, item 2 fails) | Everything is in one transaction, so it all rolls back |
-| Deadlock between two orders sharing products | Items are always processed in `productId` order, so rows are locked in a consistent order |
-| A bug bypasses the service rules | `CHECK (quantity >= 0)` and the other CHECK constraints make PostgreSQL reject the write (mapped to `409`) |
-
-These guarantees are covered by tests. For example, 10 simultaneous removals of 3 units from
-a stock of 20 produce exactly 6 successes and a final quantity of 2, and 5 simultaneous
-confirmations of one order deduct its stock exactly once.
-
-## API reference
-
-All endpoints except `/health` and `/auth/*` require `Authorization: Bearer <token>`.
-Request and response bodies are JSON.
-
-**Response shapes**
-
-```jsonc
-{ "data": { ... } }                                                     // single resource
-{ "data": [ ... ], "meta": { "page": 1, "limit": 20, "total": 57, "totalPages": 3 } }  // paginated list
-{ "error": { "code": "INSUFFICIENT_STOCK", "message": "...", "details": ... } }       // any error
-```
-
-**Status codes:** `400` validation error or malformed JSON · `401` missing, invalid or expired
-token, or bad credentials · `403` role not allowed · `404` resource not found · `409` business-rule
-conflict (duplicate value, insufficient stock, inactive product/warehouse, invalid status
-transition) · `500` unexpected error (details are logged on the server, never returned).
-
-| Method | Path | Roles | Notes |
-|---|---|---|---|
-| GET | `/health` | public | `{ "status": "ok" }` |
-| POST | `/auth/register` | public | `{ name, email, password }` → creates a VIEWER |
-| POST | `/auth/login` | public | `{ email, password }` → `{ token, user }` |
-| GET | `/users` | ADMIN | `?page&limit` |
-| GET | `/users/:id` | ADMIN | |
-| PATCH | `/users/:id/role` | ADMIN | `{ role }`; cannot change your own role |
-| GET | `/categories` | all | |
-| GET | `/categories/:id` | all | includes product count |
-| POST | `/categories` | ADMIN | `{ name, description? }` |
-| PATCH | `/categories/:id` | ADMIN | |
-| GET | `/products` | all | `?search&categoryId&active&page&limit` — search matches name or SKU |
-| GET | `/products/:id` | all | |
-| POST | `/products` | ADMIN | `{ sku, name, description?, price, categoryId }` |
-| PATCH | `/products/:id` | ADMIN | `{ name?, description?, price?, categoryId?, active? }` — SKU is immutable |
-| DELETE | `/products/:id` | ADMIN | soft delete (`active = false`) |
-| GET | `/warehouses` | all | `?active` |
-| GET | `/warehouses/:id` | all | |
-| POST | `/warehouses` | ADMIN | `{ name, location }` |
-| PATCH | `/warehouses/:id` | ADMIN | `{ name?, location?, active? }` |
-| GET | `/inventory` | all | `?productId` (one product across warehouses) `&warehouseId&page&limit` |
-| GET | `/inventory/:productId/:warehouseId` | all | `quantity: 0` if never stocked there |
-| POST | `/stock/in` | ADMIN, STAFF | `{ productId, warehouseId, quantity }` |
-| POST | `/stock/out` | ADMIN, STAFF | `{ productId, warehouseId, quantity }` |
-| GET | `/stock/movements` | ADMIN, STAFF | `?productId&warehouseId&type&page&limit`, newest first |
-| POST | `/orders` | ADMIN, STAFF | `{ warehouseId, items: [{ productId, quantity }] }` |
-| GET | `/orders` | ADMIN, STAFF | `?status&page&limit` |
-| GET | `/orders/:id` | ADMIN, STAFF | includes items and the order's stock movements |
-| POST | `/orders/:id/confirm` | ADMIN, STAFF | PENDING → CONFIRMED (deducts stock) |
-| POST | `/orders/:id/dispatch` | ADMIN, STAFF | CONFIRMED → DISPATCHED |
-
-Prices are returned as fixed two-decimal strings (e.g. `"799.00"`) to avoid floating-point
-rounding.
-
-### Example session
-
-```bash
-# 1. Log in as the seeded staff user
-TOKEN=$(curl -s -X POST http://localhost:3000/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email":"staff@ims.local","password":"Staff@12345"}' | jq -r .data.token)
-
-# 2. Receive 20 Wireless Mice (product 1) into Jaipur Central (warehouse 1)
-curl -s -X POST http://localhost:3000/stock/in -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" -d '{"productId":1,"warehouseId":1,"quantity":20}'
-
-# 3. Create an order and confirm it
-ORDER=$(curl -s -X POST http://localhost:3000/orders -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"warehouseId":1,"items":[{"productId":1,"quantity":2},{"productId":2,"quantity":1}]}' | jq -r .data.id)
-curl -s -X POST http://localhost:3000/orders/$ORDER/confirm -H "Authorization: Bearer $TOKEN"
-```
-
-An order that asks for more than is available is rejected:
-
-```json
-{
-  "error": {
-    "code": "INSUFFICIENT_STOCK",
-    "message": "Not enough stock to confirm this order",
-    "details": [{ "productId": 5, "sku": "FURN-CHAIR-01", "requested": 1000, "available": 5 }]
-  }
+```powershell
+$env:ADMIN_EMAIL = Read-Host "Administrator email"
+$env:ADMIN_PASSWORD = Read-Host "Administrator password" -MaskInput
+try {
+  npm run admin:bootstrap
+} finally {
+  Remove-Item Env:ADMIN_EMAIL, Env:ADMIN_PASSWORD
 }
 ```
 
-## Getting started
-
-### Prerequisites
-
-- Node.js 20 or newer
-- PostgreSQL 14 or newer, running locally
-
-### Setup
+Bash example
 
 ```bash
-git clone <your-repo-url> inventory-management-system
-cd inventory-management-system
-npm install                      # also generates the Prisma client
-
-# Create the databases (adjust the user if yours is not "postgres";
-# on Windows you can also create them in pgAdmin)
-psql -U postgres -c "CREATE DATABASE inventory_db;"
-psql -U postgres -c "CREATE DATABASE inventory_test;"
-
-# Configure environment variables
-cp .env.example .env             # Windows (PowerShell): Copy-Item .env.example .env
-#   → edit DATABASE_URL (your Postgres password) and set a long random JWT_SECRET
-
-npm run db:deploy                # apply migrations
-npm run db:seed                  # load development data
-npm run dev                      # http://localhost:3000  (auto-restarts on file changes)
+(
+  read -r -p "Administrator email " ADMIN_EMAIL
+  read -r -s -p "Administrator password " ADMIN_PASSWORD
+  echo
+  export ADMIN_EMAIL ADMIN_PASSWORD
+  npm run admin:bootstrap
+)
 ```
 
-### Environment variables
+The command serializes competing attempts with a PostgreSQL table lock and refuses to run once an admin exists. An existing user is never silently promoted. Admins create subsequent accounts with `POST /users` in Swagger. Omitted roles default to VIEWER.
 
-| Variable | Required | Example | Purpose |
-|---|---|---|---|
-| `DATABASE_URL` | yes | `postgresql://postgres:postgres@localhost:5432/inventory_db?schema=public` | PostgreSQL connection |
-| `JWT_SECRET` | yes | 32+ random characters | Signs JWTs; the app refuses to start if shorter |
-| `JWT_EXPIRES_IN` | no | `1h` (default) | Token lifetime |
-| `PORT` | no | `3000` (default) | HTTP port |
-| `NODE_ENV` | no | `development` (default) / `test` / `production` | Environment name |
+**Upgrading an old installation** — the migration does not change existing passwords. If the original demo seed was run, treat its published passwords as compromised. Replace those credentials through trusted database administration before allowing access. Rotate secrets from any shared environment file. No original connection strings or private environment files are needed here.
 
-Environment variables are validated at startup. The server exits with a clear message if one
-is missing or invalid, and it also refuses to start if the database is unreachable.
+### Docker Compose for local use
 
-### Database commands
+Copy `.env.example` to `.env`. Generate two independent random hex strings with the Node command above and set `JWT_SECRET` and `POSTGRES_PASSWORD`. Compose builds its own connection URL to the private `db` service. The host's `DATABASE_URL` is unused by these containers.
 
-| Command | What it does |
-|---|---|
-| `npm run db:deploy` | Apply all migrations (non-interactive; use for setup) |
-| `npm run db:migrate` | Create and apply a new migration after changing `schema.prisma` (development) |
-| `npm run db:seed` | Load development data (safe to run repeatedly) |
-| `npm run db:reset` | Drop the database, re-apply migrations, re-seed |
-| `npm run db:studio` | Open Prisma Studio to browse data |
-
-### Seeded development data
-
-> ⚠️ **Development only.** These credentials exist only in the local seed script.
-> Never use them anywhere real.
-
-| Role | Email | Password |
-|---|---|---|
-| ADMIN | `admin@ims.local` | `Admin@12345` |
-| STAFF | `staff@ims.local` | `Staff@12345` |
-| VIEWER | `viewer@ims.local` | `Viewer@12345` |
-
-The seed also creates 3 categories, 2 warehouses (Jaipur Central = 1, Delhi North = 2),
-6 products (ids 1–6; `FURN-LAMP-OLD` (id 6) is deliberately **inactive**) and opening stock
-recorded as `STOCK_IN` movements.
-
-### Postman
-
-Import `postman/IMS.postman_collection.json`, run `npm run db:reset`, start the server and run
-the collection top to bottom. The login requests store tokens in collection variables, and
-each request has a status-code assertion. It walks through auth, role checks, catalog
-management, stock rules and the full order lifecycle.
-
-## Testing
-
-```bash
-# one-time: create .env.test (see the bottom of .env.example) pointing at inventory_test
-npm run test:db     # apply migrations to the test database
-npm test            # run the suite
+```sh
+docker compose config --quiet
+docker compose up --build -d
+docker compose ps -a
 ```
 
-- 48 integration tests in `tests/`, run through the real Express app (Supertest) against a
-  real PostgreSQL database. Every table is truncated before each test.
-- Tests run serially (`--runInBand`) because they share one database.
-- Coverage by area:
-  - **Auth:** registration, login, hashing, token tampering and expiry, 401 vs 403, role changes.
-  - **Catalog:** validation, unique SKU, soft delete, search, filters, pagination.
-  - **Inventory:** stock in and out, negative-stock prevention, inactive product and warehouse rules, rollback, 10 concurrent stock-outs.
-  - **Orders:** creation rules, the confirmation deduction, insufficient stock, rollback after a mid-way failure, competing confirmations, the status workflow.
-  - **Invariant:** quantity always equals Σ IN − Σ OUT.
+The migration service runs after PostgreSQL becomes healthy. The app starts when that service exits successfully. For first-admin setup, use either prompt example above and substitute this command in place of `npm run admin:bootstrap`.
 
-## Limitations
+```sh
+docker compose exec -e ADMIN_EMAIL -e ADMIN_PASSWORD app node prisma/bootstrap.js
+```
 
-Intentionally out of scope for this project:
+The app runs as the Node user in production mode. Use Swagger or the console to enter catalog data. The sample seed is for the native development setup. The local Compose database uses its initialization role for simplicity. Use separate migration and least-privileged application roles for a real deployment. `docker compose down` stops the services and retains the named database volume. Compose configuration was validated locally. The Docker engine was unavailable for a container run.
 
-- No refresh tokens or logout/token revocation. Tokens are valid until they expire.
-- No rate limiting, CORS configuration or security headers middleware.
-- No order cancellation, order editing, or stock transfer between warehouses.
-- No pricing on orders (no totals, taxes, payments, invoices or shipping).
-- An order is fulfilled from a single warehouse. There is no automatic split across warehouses.
-- No API documentation generator (OpenAPI/Swagger). The endpoint table above is the reference.
+## API and permissions
 
-## Possible future improvements
+Open [Swagger UI](http://localhost:3000/docs/) or [OpenAPI JSON](http://localhost:3000/openapi.json). Adjust the port if configured differently. Execute `POST /auth/login` with email and password. Paste the returned `data.token` into **Authorize**. The browser console keeps its token in memory, so refreshing requires login again.
 
-- Order cancellation that returns stock through `STOCK_IN` movements
-- Warehouse-to-warehouse transfers as a paired `STOCK_OUT` + `STOCK_IN` in one transaction
-- Low-stock thresholds per product
-- OpenAPI specification
-- Rate limiting and security headers
-- A CI workflow that runs the test suite against a PostgreSQL service
+| Operation | VIEWER | STAFF | ADMIN |
+| --- | :---: | :---: | :---: |
+| Read categories, products, warehouses and inventory | Yes | Yes | Yes |
+| Receive, deduct or transfer stock and read movements | — | Yes | Yes |
+| Create, read, confirm, dispatch and cancel orders | — | Yes | Yes |
+| Manage catalog and warehouse records | — | — | Yes |
+| Create and read users or change another user's role | — | — | Yes |
 
-## License
+The server verifies the HS256 token and reloads the user's role on every protected request. A role change takes effect on the next request even for an existing token. The UI determines button visibility from the sign-in response. Sign in again to refresh the displayed role. User administration is available through the API. Public registration is disabled.
 
-MIT
+- Login allows 10 failed attempts per IP in 15 minutes. Successful sign-ins do not consume the quota. The limiter is in-process and resets on restart. Configure trusted proxy boundaries before running behind a proxy.
+- `GET /health` reports process liveness. `GET /health/ready` checks PostgreSQL and returns 503 if unavailable. Readiness checks connectivity only.
+- Responses include `X-Request-Id`. JSON logs record requests and lifecycle events without logging request bodies, tokens or connection strings. SIGINT and SIGTERM stop accepting work, drain HTTP connections and disconnect Prisma. A 20-second deadline bounds shutdown.
+- List endpoints with pagination return `data` and `meta`. Page numbering starts at 1, with 20 entries by default and at most 100 per page. API errors use `error.code`, `error.message` and optional `error.details`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI[React console] --> HTTP[Express routes]
+    API[Swagger or API clients] --> HTTP
+    HTTP --> MW[Request ID, JWT, roles and Zod]
+    MW --> C[Controllers]
+    C --> S[Services and transaction boundaries]
+    S --> R[Repositories and catalog locks]
+    R --> P[Prisma and parameterized SQL]
+    P --> DB[(PostgreSQL)]
+    S --> I[Idempotency record]
+    I --> P
+```
+
+`src/app.js` assembles middleware and routes. `src/server.js` owns startup and shutdown. Each module separates HTTP handling, business rules and data access. Multi-step writes pass one transaction client through every repository involved. SQL is used where the exact database statement or lock matters. `src/openapi.js` derives request schemas from Zod and describes responses and access rules. The React app in `frontend/src` uses fetch and local state.
+
+### Data model
+
+```mermaid
+erDiagram
+    USER ||--o{ STOCK_MOVEMENT : performs
+    USER ||--o{ ORDER_HEADER : creates
+    USER ||--o{ IDEMPOTENCY_RECORD : owns
+    CATEGORY ||--o{ PRODUCT : groups
+    PRODUCT ||--o{ INVENTORY : stocked
+    WAREHOUSE ||--o{ INVENTORY : holds
+    PRODUCT ||--o{ STOCK_MOVEMENT : tracks
+    WAREHOUSE ||--o{ STOCK_MOVEMENT : records
+    WAREHOUSE ||--o{ ORDER_HEADER : fulfills
+    ORDER_HEADER ||--|{ ORDER_ITEM : contains
+    PRODUCT ||--o{ ORDER_ITEM : identifies
+    ORDER_HEADER o|--o{ STOCK_MOVEMENT : explains
+    USER {
+      int id PK
+      string email UK
+      string role
+    }
+    PRODUCT {
+      int id PK
+      string sku UK
+      decimal price
+      boolean active
+    }
+    WAREHOUSE {
+      int id PK
+      boolean active
+    }
+    INVENTORY {
+      int productId FK
+      int warehouseId FK
+      int quantity
+    }
+    STOCK_MOVEMENT {
+      int id PK
+      string type
+      int quantity
+      int orderId FK
+      uuid transferId
+    }
+    ORDER_HEADER {
+      int id PK
+      string orderNumber UK
+      string status
+    }
+    ORDER_ITEM {
+      int orderId FK
+      int productId FK
+      int quantity
+      decimal unitPrice
+    }
+    IDEMPOTENCY_RECORD {
+      int userId PK,FK
+      string operation PK
+      string key PK
+      string requestHash
+      int status
+      jsonb body
+    }
+```
+
+`ORDER_HEADER` denotes the Prisma `Order` model. One balance exists per product and warehouse. A product appears at most once on an order. Movements carry positive quantities with direction encoded in their type. The API appends history and exposes no history edits.
+
+## Transaction rules
+
+**Stock.** An incoming receipt uses a parameterized `INSERT ... ON CONFLICT DO UPDATE`. The conflict branch adds to the stored quantity. A separate read loads related fields before commit. Stock-out uses a conditional decrement where the current balance must cover the request. A zero-row update produces 409. PostgreSQL also checks nonnegative balances and positive movement sizes. Overflow beyond a signed 32-bit balance produces 409 and rolls back the transaction.
+
+**Orders.** Creating a PENDING order reserves nothing. The service reads current product prices under locks and writes each `DECIMAL(10,2)` unit price. Clients cannot set line prices. Totals are calculated from those snapshots with decimal arithmetic and returned as fixed-point strings. **Prices migrated from the old schema are approximations** using catalog prices at migration time. No historical price source existed.
+
+| Starting state | Action | Result and stock effect |
+| --- | --- | --- |
+| PENDING | Confirm | CONFIRMED. Deduct all lines or roll back everything. |
+| PENDING | Cancel | CANCELLED. No stock change. |
+| CONFIRMED | Cancel | CANCELLED. Restore every line and append linked receipts. |
+| CONFIRMED | Dispatch | DISPATCHED. No second deduction. |
+| CANCELLED or DISPATCHED | Any transition | Reject with 409. |
+
+Confirm and dispatch update only the expected previous status. Cancellation reads the previous status with `FOR UPDATE` before deciding whether to restore stock. The order lock serializes competing transitions. Confirmation may succeed just before cancellation, in which case both operations are valid and the final balance is restored.
+
+**Deactivation.** Order creation, confirmation, incoming receipts and transfers check relevant catalog rows with `FOR SHARE` inside the transaction. Catalog updates must serialize with these checks. An inactive product cannot be transferred because the destination receives it. An inactive source warehouse may ship an active product to an active warehouse. Manual stock-out and cancellation restoration remain possible for inactive records.
+
+**Transfers.** Source and destination must differ. Locks are acquired in ascending product order, then warehouse order. Transfers write the lower warehouse ID first even if it is the destination. Transaction rollback undoes a provisional credit when the later debit fails. Two movements share a UUID with uniqueness per direction. The sample uses local transactions throughout. See PostgreSQL's [row locking](https://www.postgresql.org/docs/18/explicit-locking.html) and [Read Committed behavior](https://www.postgresql.org/docs/18/transaction-iso.html).
+
+**Retries.** Supply a new `Idempotency-Key` per logical request on `POST /stock/in`, `/stock/out`, `/stock/transfer` and `/orders`. Keep the same key on retry. Keys are optional for compatibility. Without a key, each accepted call is a new operation.
+
+1. Validate input, sort object keys recursively, preserve array order and hash the JSON with SHA-256.
+2. Acquire a transaction-scoped PostgreSQL advisory lock for the user, operation and key. Even an absent record has a lock target. A hash collision can delay unrelated work. Lookup still uses the full composite primary key.
+3. Under Read Committed, a waiting caller reads the committed response in its next statement. An identical payload replays the saved 201 and JSON, including original balances. Different validated input returns 409.
+4. For a new request, commit the successful body and status in the business transaction. Failure rolls back both. The client reuses its key only within an open form. A reload or new form starts a new intent.
+
+## Reproduce the checks
+
+Create a **disposable database** such as `inventory_test`. Copy `.env.test.example` to `.env.test` and set `TEST_DATABASE_URL`. Use a direct PostgreSQL URL with a simple name ending in `_test` and no query or fragment. Leave `NODE_ENV` unset or set it to `test`. The test runner generates an ephemeral signing secret and replaces the application URL. Never use an application database for tests.
+
+```sh
+npm run lint
+npm run build
+npm run test:db
+npm test
+npm run test:receipts
+```
+
+The last two commands truncate application tables in the configured test database. Run them sequentially. The reset checks the actual connected database on the same transaction before truncating. The dedicated receipt check issues 20 rounds of eight simultaneous requests to previously unused pairs. It asserts 20 balances of eight, plus 160 movements.
+
+GitHub Actions provisions PostgreSQL and runs installation, generation, lint, build, migrations and Jest. The hosted workflow has not been run here. See [verification and limitations](docs/VERIFICATION.md) and the [SDE-1 study guide](docs/INTERVIEW.md).
+
+## Scope and trade-offs
+
+- A single warehouse fulfills an order. Prices have no tax or currency conversion model. A pending order can become unfulfillable.
+- The console fetches all result pages for local filtering and simple totals. It suits small datasets. Independent list queries can observe different commits.
+- Replay records contain response data, including actor details. They have no automatic expiry. Restrict database access and plan retention before real use.
+- Tokens expire without a refresh or revocation service. Deploy behind HTTPS with restricted database access, managed secrets and backups. No load capacity or availability target was established.
+
+![Order states and saved prices](docs/orders.png)
+
+[Mobile inventory screenshot](docs/mobile.png) · [MIT license](LICENSE)
