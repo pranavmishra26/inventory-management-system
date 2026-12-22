@@ -1,6 +1,3 @@
-// Data access for orders. Write functions accept an optional `db` (the transaction
-// client `tx`) exactly like inventory.repository.js.
-
 const prisma = require('../../config/prisma');
 
 const orderInclude = {
@@ -12,7 +9,7 @@ const orderInclude = {
   },
 };
 
-// Single order view also shows the STOCK_OUT movements created when it was confirmed.
+// Include both deductions and cancellation restorations.
 const orderDetailInclude = {
   ...orderInclude,
   stockMovements: {
@@ -21,8 +18,6 @@ const orderDetailInclude = {
   },
 };
 
-// Nested write: the order row and all its item rows are inserted by one Prisma call,
-// which Prisma runs in a single transaction.
 function createWithItems({ orderNumber, warehouseId, createdById, items }, tx) {
   return tx.order.create({
     data: {

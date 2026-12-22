@@ -329,6 +329,7 @@ test.each(['product','warehouse'])('writes wait for concurrent %s deactivation a
     // Observe three lock waiters instead of relying on a fixed sleep.
     const deadline = Date.now() + 4000;
     while (Date.now() < deadline) {
+      await tx.$executeRaw`SELECT pg_stat_clear_snapshot()`;
       const [row] = await tx.$queryRaw`
         SELECT count(*)::int AS waiting FROM pg_stat_activity
         WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
@@ -342,4 +343,3 @@ test.each(['product','warehouse'])('writes wait for concurrent %s deactivation a
   expect(await prisma.stockMovement.count()).toBe(0);
   await request(app).post('/stock/out').set(auth(staff.token)).send({ productId, warehouseId, quantity: 1 }).expect(201);
 });
-

@@ -35,7 +35,7 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  replays IdempotencyRecord[]
+  replays        IdempotencyRecord[]
   stockMovements StockMovement[]
   orders         Order[]
 
@@ -106,12 +106,11 @@ model Inventory {
 }
 
 model StockMovement {
-  transferId String? @db.Uuid
-  @@unique([transferId, type])
-  id        Int          @id @default(autoincrement())
-  type      MovementType
-  quantity  Int // always positive; `type` gives the direction. CHECK (quantity > 0) in migration
-  createdAt DateTime     @default(now())
+  transferId String?      @db.Uuid
+  id         Int          @id @default(autoincrement())
+  type       MovementType
+  quantity   Int // always positive; `type` gives the direction. CHECK (quantity > 0) in migration
+  createdAt  DateTime     @default(now())
 
   productId     Int
   product       Product   @relation(fields: [productId], references: [id])
@@ -122,6 +121,7 @@ model StockMovement {
   orderId       Int?
   order         Order?    @relation(fields: [orderId], references: [id])
 
+  @@unique([transferId, type])
   @@index([productId, warehouseId]) // movement history for a product / product+warehouse
   @@map("stock_movements")
 }
@@ -146,8 +146,8 @@ model Order {
 
 model OrderItem {
   unitPrice Decimal @db.Decimal(10, 2)
-  id       Int @id @default(autoincrement())
-  quantity Int // CHECK (quantity > 0) in migration
+  id        Int     @id @default(autoincrement())
+  quantity  Int // CHECK (quantity > 0) in migration
 
   orderId   Int
   order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -159,14 +159,14 @@ model OrderItem {
 }
 
 model IdempotencyRecord {
-  userId Int
-  user User @relation(fields: [userId], references: [id])
-  operation String @db.VarChar(40)
-  key String @db.VarChar(128)
-  requestHash String @db.Char(64)
-  status Int
-  body Json
-  createdAt DateTime @default(now())
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id])
+  operation   String   @db.VarChar(40)
+  key         String   @db.VarChar(128)
+  requestHash String   @db.Char(64)
+  status      Int
+  body        Json
+  createdAt   DateTime @default(now())
 
   @@id([userId, operation, key])
   @@map("idempotency_records")

@@ -7,22 +7,19 @@ function send(res, status, code, message, details) {
   return res.status(status).json(body);
 }
 
-function errorHandler(err, req, res, _next) {
-  // Errors we threw deliberately (validation, not found, conflicts, forbidden...)
+function errorHandler(err, req, res, next) {
+  if (res.headersSent) return next(err);
   if (err instanceof AppError) {
     return send(res, err.statusCode, err.code, err.message, err.details);
   }
 
-  // Malformed JSON body sent by the client
   if (err.type === 'entity.parse.failed') {
     return send(res, 400, 'INVALID_JSON', 'Request body is not valid JSON');
   }
-  // Other body-parsing problems (e.g. body too large -> 413)
   if (err.type && err.status >= 400 && err.status < 500) {
     return send(res, err.status, 'BAD_REQUEST', err.message);
   }
 
-  // JWT problems -> 401
   if (err.name === 'TokenExpiredError') {
     return send(res, 401, 'TOKEN_EXPIRED', 'Token has expired, please log in again');
   }
@@ -30,7 +27,6 @@ function errorHandler(err, req, res, _next) {
     return send(res, 401, 'INVALID_TOKEN', 'Invalid token');
   }
 
-  // Known database errors -> meaningful status codes, without leaking SQL details
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     if (err.code === 'P2002') {
       // Unique constraint violated (e.g. duplicate SKU). The driver tells us which field(s).
@@ -46,14 +42,10 @@ function errorHandler(err, req, res, _next) {
     }
   }
 
-  // A PostgreSQL CHECK constraint fired (e.g. quantity >= 0). The service rules should
-  // prevent this; if one ever slips through, the DB refuses and we answer 409, not 500.
   if (err.cause?.code === '23514') {
     return send(res, 409, 'CONSTRAINT_VIOLATION', 'The operation violates a data integrity rule');
   }
 
-  // Anything else is a bug or an infrastructure failure.
-  // Log the real error on the server, but never leak internals to the client.
   require('../utils/log')('request_failed', { requestId: req.id, name: err.name, code: err.code }, 'error');
   return send(res, 500, 'INTERNAL_ERROR', 'Something went wrong');
 }

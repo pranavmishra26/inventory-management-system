@@ -103,3 +103,26 @@ test('inactive source can drain, inactive product or destination cannot receive'
   await post('/stock/transfer', transfer).expect(201);
   expect(await balances()).toEqual([8,2]);
 });
+
+test('if the replay insert fails, its business write is rolled back too', async () => {
+  const { created } = require('../src/utils/idempotency');
+  let wrote = false;
+  // The operation column is VARCHAR(40). A too-long internal name fails only at INSERT.
+  await expect(created('x'.repeat(41), stock, { id: 1 }, 'rollback', async tx => {
+    await tx.inventory.updateMany({ data: { quantity: 100 } });
+    wrote = true;
+    return { quantity: 100 };
+  })).rejects.toThrow();
+  expect(wrote).toBe(true);
+  expect(await balances()).toEqual([10]);
+  expect(await prisma.idempotencyRecord.count()).toBe(0);
+});
+
+test('a full destination rolls back the source debit and does not consume a key', async () => {
+  await prisma.inventory.create({ data: { productId: 1, warehouseId: 2, quantity: 2147483647 } });
+  const r = await post('/stock/transfer', transfer).expect(409);
+  expect(r.body.error.code).toBe('STOCK_LIMIT');
+  expect(await balances()).toEqual([10,2147483647]);
+  expect(await prisma.idempotencyRecord.count()).toBe(0);
+  expect(await prisma.stockMovement.count()).toBe(0);
+});

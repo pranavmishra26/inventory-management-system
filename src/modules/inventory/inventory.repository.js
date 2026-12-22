@@ -1,12 +1,3 @@
-// Data access for Inventory and StockMovement.
-//
-// The `db` parameter: every write function accepts an optional Prisma client.
-//   - Called normally      -> db = the shared `prisma` client (auto-commit, like no @Transactional)
-//   - Called inside a tx   -> db = the `tx` client from prisma.$transaction(async (tx) => ...)
-// Passing `tx` makes the query run on the SAME database connection and transaction
-// as the other queries in that block, so they commit or roll back together.
-// automatically join the current transaction; in Prisma we pass it explicitly.
-
 const AppError = require('../../utils/AppError');
 const prisma = require('../../config/prisma');
 
@@ -64,12 +55,7 @@ async function incrementStock(productId, warehouseId, quantity, tx) {
   return findOne(productId, warehouseId, tx);
 }
 
-// Stock out. Conditional update, ONE atomic SQL statement:
-//   UPDATE inventory SET quantity = quantity - n
-//   WHERE productId = ? AND warehouseId = ? AND quantity >= n
-// Returns how many rows changed: 1 = success, 0 = not enough stock (nothing changed).
-// The check and the write cannot be separated by another request, so stock can
-// never go below zero even when two requests arrive at the same moment.
+// The balance predicate and deduction must remain a single conditional UPDATE.
 async function decrementStockIfAvailable(productId, warehouseId, quantity, db = prisma) {
   const result = await db.inventory.updateMany({
     where: { productId, warehouseId, quantity: { gte: quantity } },

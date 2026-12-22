@@ -1,4 +1,4 @@
-const { testDatabase, verifyConnection } = require('./database');
+const { testDatabase, verifyConnection, configure } = require('./database');
 
 test('test target is explicit and unambiguous', () => {
   expect(testDatabase('postgres://localhost/app_test')).toBe('app_test');
@@ -10,4 +10,14 @@ test('test target is explicit and unambiguous', () => {
 
 test('abort on unexpected connected database', async () => {
   await expect(verifyConnection({ $queryRaw: async () => [{ name: 'other_test' }] })).rejects.toThrow(/differs/);
+});
+
+test('explicit non-test environments cannot be silently overridden', () => {
+  const previous = process.env.NODE_ENV;
+  try {
+    process.env.NODE_ENV = 'production';
+    expect(configure).toThrow(/non-test/);
+  } finally {
+    process.env.NODE_ENV = previous;
+  }
 });

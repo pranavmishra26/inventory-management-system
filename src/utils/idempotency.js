@@ -34,7 +34,7 @@ function created(operation, input, user, key, run) {
     const body = JSON.parse(JSON.stringify({ data: await run(tx) }));
     await tx.idempotencyRecord.create({ data: { ...scope, requestHash, status: 201, body } });
     return { status: 201, body };
-  }, { isolationLevel: 'ReadCommitted', maxWait: 10000, timeout: 15000 });
+  }, { isolationLevel: 'ReadCommitted' });
 }
 
 module.exports = { created };

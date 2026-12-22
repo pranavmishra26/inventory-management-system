@@ -15,7 +15,8 @@
     "lint": "eslint .",
     "admin:bootstrap": "node prisma/bootstrap.js",
     "dev:web": "vite frontend",
-    "build": "vite build frontend"
+    "build": "vite build frontend",
+    "test:receipts": "node tests/receipts.js"
   },
   "keywords": [
     "nodejs",

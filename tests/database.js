@@ -12,6 +12,9 @@ function testDatabase(url) {
 
 function configure() {
   require('dotenv').config({ path: '.env.test', quiet: true });
+  if (process.env.NODE_ENV && process.env.NODE_ENV !== 'test') {
+    throw Error('Refusing to override a non-test NODE_ENV');
+  }
   const name = testDatabase(process.env.TEST_DATABASE_URL);
   process.env.NODE_ENV = 'test';
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;

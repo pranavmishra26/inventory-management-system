@@ -17,8 +17,7 @@ const app = express();
 app.use(require('./middleware/requestLog'));
 app.disable('x-powered-by'); // don't advertise the framework in response headers
 
-// Middleware runs in the order it is registered, for every request.
-app.use(express.json()); // parses JSON request bodies into req.body
+app.use(express.json());
 
 app.get('/health', (req, res) => {
   res.json({ status: 'ok' });
@@ -44,7 +43,6 @@ app.use('/inventory', inventoryRoutes);
 app.use('/stock', stockRoutes);
 app.use('/orders', ordersRoutes);
 
-// These two must stay LAST: unmatched routes, then errors.
 app.use(express.static(require('node:path').join(__dirname, '../frontend/dist')));
 app.use(notFound);
 app.use(errorHandler);

@@ -84,7 +84,7 @@ async function confirmOrder(id, user) {
     const { items } = order;
     await lockCatalog(tx, items.map(i => i.productId), order.warehouseId);
 
-    // Step 2: check all items first so the error can list every shortage at once.
+    // Collect all shortages for the caller.
     const shortages = [];
     for (const item of items) {
       const stock = await inventoryRepository.findOne(item.productId, order.warehouseId, tx);
@@ -97,8 +97,7 @@ async function confirmOrder(id, user) {
       throw new AppError(409, 'INSUFFICIENT_STOCK', 'Not enough stock to confirm this order', shortages);
     }
 
-    // Step 3: deduct + record. The conditional decrement is the real guarantee: if another
-    // request took the stock between step 2 and now, it returns false and we roll back.
+    // A concurrent order can still win after that read. Recheck in each UPDATE.
     for (const item of items) {
       const ok = await inventoryRepository.decrementStockIfAvailable(
         item.productId,
