@@ -28,7 +28,7 @@
     "rest-api",
     "jwt"
   ],
-  "author": "Aditya Gupta",
+  "author": "Pranav Mishra",
   "license": "MIT",
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
