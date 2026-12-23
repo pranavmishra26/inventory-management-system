@@ -1,6 +1,6 @@
 # Inventory Management System
 
-[![Inventory CI](https://github.com/pranavmishra26/inventory-management-system/actions/workflows/ci.yml/badge.svg?branch=portfolio-verification)](https://github.com/pranavmishra26/inventory-management-system/actions?query=branch%3Aportfolio-verification)
+[![Inventory CI](https://github.com/pranavmishra26/inventory-management-system/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pranavmishra26/inventory-management-system/actions/workflows/ci.yml?query=branch%3Amain)
 
 A Node.js API and a small React console for keeping warehouse balances, order status and movement history consistent. The project extends the original Express application. PostgreSQL handles synchronization, uniqueness and rollback. One application process serves the API, Swagger and the built frontend.
 
