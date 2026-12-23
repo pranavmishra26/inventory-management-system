@@ -113,6 +113,29 @@ test('admin creates a product through the catalog', async ({ page }) => {
   await expect(page.locator('tbody')).toContainText('Keyboard');
 });
 
+for (const [section, model, name] of [['Products', 'product', 'Mouse'], ['Warehouses', 'warehouse', 'East']]) {
+  test(`${section} reject a stale edit and allow a refreshed form to save`, async ({ page }) => {
+    await login(page, 'admin');
+    await button(page, section).click();
+    const row = page.getByRole('row').filter({ hasText: name });
+    await button(row, 'Edit').click();
+    await dialog(page).getByLabel('Name').fill('Obsolete');
+    await prisma[model].update({ where: { id: 1 }, data: { active: false } });
+    await button(dialog(page), 'Save changes').click();
+    await expect(dialog(page).getByRole('alert')).toContainText('refresh the list and retry');
+    expect(await prisma[model].findUnique({ where: { id: 1 } })).toMatchObject({ name, active: false });
+    await button(dialog(page), 'Close').click();
+    await button(page, 'Refresh').click();
+    await expect(row.locator('.status.inactive')).toBeVisible();
+    await button(row, 'Edit').click();
+    await expect(dialog(page).getByLabel('Active')).not.toBeChecked();
+    await dialog(page).getByLabel('Name').fill(name + ' revised');
+    await submit(page, 'Save changes');
+    await expect(row).toContainText(name + ' revised');
+    await expect(row.locator('.status.inactive')).toBeVisible();
+  });
+}
+
 test('staff can receive and issue stock but cannot edit the catalog', async ({ page }) => {
   await login(page);
   await changeStock(page, 'Stock in', 3);

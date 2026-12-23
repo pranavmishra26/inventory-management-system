@@ -42,8 +42,8 @@ async function updateProduct(id, data) {
 // "Delete" is a soft delete: the row stays so inventory, movement and order
 // history keep pointing at a real product. Inactive products cannot receive stock.
 async function deactivateProduct(id) {
-  await findProductOrThrow(id);
-  return format(await productsRepository.update(id, { active: false }));
+  const { updatedAt } = await findProductOrThrow(id);
+  return format(await productsRepository.update(id, { active: false, updatedAt }));
 }
 
 module.exports = {

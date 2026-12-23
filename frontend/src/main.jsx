@@ -191,7 +191,7 @@ function Workspace({ session, logout }) {
     </aside>
     <main>
       <header><div className="buttons"><h1>{section}</h1>
-        <button className="icon" aria-label="Refresh" onClick={() => refresh(v => v+1)}><RefreshCw /></button></div>
+        <button className="icon" aria-label="Refresh" onClick={() => { setCatalog(null); refresh(v => v+1); }}><RefreshCw /></button></div>
         <div className="buttons">{actions.map(([label,Icon],i) =>
           <button disabled={!catalog} key={label} className={i === actions.length-1 ? 'primary' : ''} onClick={() => edit(label)}>
             <Icon />{label}</button>)}</div>

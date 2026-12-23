@@ -1,4 +1,5 @@
 const prisma = require('../../config/prisma');
+const catalogEdit = require('../../utils/catalogEdit');
 
 // Every product response includes its category's id and name (a JOIN).
 const withCategory = { category: { select: { id: true, name: true } } };
@@ -42,7 +43,7 @@ function create(data) {
 }
 
 function update(id, data) {
-  return prisma.product.update({ where: { id }, data, include: withCategory });
+  return catalogEdit(prisma.product, id, data, withCategory);
 }
 
 module.exports = { findMany, count, findById, create, update };

@@ -20,7 +20,8 @@ const updateProductSchema = createProductSchema
   .omit({ sku: true })
   .extend({ active: z.boolean() })
   .partial()
-  .refine((body) => Object.keys(body).length > 0, 'Provide at least one field to update');
+  .extend({ updatedAt: z.iso.datetime({ precision: 3 }) })
+  .refine((body) => Object.keys(body).length > 1, 'Provide at least one field to update');
 
 const listProductsQuery = paginationSchema.extend({
   search: z.string().trim().min(1).max(100).optional(),

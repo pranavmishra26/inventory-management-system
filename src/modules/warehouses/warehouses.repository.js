@@ -1,4 +1,5 @@
 const prisma = require('../../config/prisma');
+const catalogEdit = require('../../utils/catalogEdit');
 
 function whereFor({ active, search }) {
   if (!search) return { active };
@@ -23,7 +24,7 @@ function create(data) {
 }
 
 function update(id, data) {
-  return prisma.warehouse.update({ where: { id }, data });
+  return catalogEdit(prisma.warehouse, id, data);
 }
 
 module.exports = { count, findAll, findById, create, update };

@@ -9,7 +9,8 @@ const createWarehouseSchema = z.strictObject({
 const updateWarehouseSchema = createWarehouseSchema
   .extend({ active: z.boolean() })
   .partial()
-  .refine((body) => Object.keys(body).length > 0, 'Provide at least one field to update');
+  .extend({ updatedAt: z.iso.datetime({ precision: 3 }) })
+  .refine((body) => Object.keys(body).length > 1, 'Provide at least one field to update');
 
 const listWarehousesQuery = z.strictObject({
   page: paginationSchema.shape.page.removeDefault().optional(),

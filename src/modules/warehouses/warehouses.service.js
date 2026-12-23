@@ -23,7 +23,7 @@ function createWarehouse(data) {
   return warehousesRepository.create(data);
 }
 
-// Deactivation is just PATCH { active: false }. Rows are never deleted, so
+// Deactivation is a versioned PATCH setting active to false. Rows are never deleted, so
 // stock movement and order history that reference this warehouse stay valid.
 async function updateWarehouse(id, data) {
   await getWarehouse(id);

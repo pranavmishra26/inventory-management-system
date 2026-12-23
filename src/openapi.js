@@ -104,7 +104,14 @@ function endpoint(method, path, summary, roles, result, options = {}) {
   if (!roles) op.security = [];
   if (body) {
     const schema = inputSchema(body);
-    if (method === 'patch') schema.minProperties = 1;
+    if (method === 'patch') {
+      schema.minProperties = 1;
+      if (schema.properties.updatedAt) {
+        schema.minProperties = 2;
+        schema.properties.updatedAt.description = 'Copy updatedAt from the version you edited, including UTC milliseconds.';
+        responses[409].description = 'STALE_EDIT if the record changed. Refresh and retry with the latest values. Unique fields can also conflict.';
+      }
+    }
     op.requestBody = { required: true, content: json(schema) };
   }
   paths[path] ??= {};
@@ -135,7 +142,7 @@ for (const [base, name, mod, query, page] of [
     body: mod['update' + name + 'Schema'], errors: [409],
   });
 }
-endpoint('delete','/products/{id}','Deactivate product',admin,ref('Product'));
+endpoint('delete','/products/{id}','Deactivate product',admin,ref('Product'),{ errors: [409] });
 endpoint('get','/inventory/summary','Global dashboard totals',all,
   object({ units: { type: 'string', pattern: '^[0-9]+$' }, products: integer, warehouses: integer }));
 endpoint('get','/inventory','List stock balances',all,ref('Inventory'),{ page: true, query: inventory.inventoryListQuery });

@@ -135,7 +135,10 @@ function operation(action, row, form) {
   }
   if (keyed[action]) return { path: keyed[action], body, method: 'POST', keyed: true };
   const base = action.endsWith('warehouse') ? '/warehouses' : action.endsWith('product') ? '/products' : '/categories';
-  if (row) body.active = form.has('active');
+  if (row) {
+    body.active = form.has('active');
+    if (base !== '/categories') body.updatedAt = row.updatedAt;
+  }
   return { path: base + (row ? '/' + row.id : ''), method: row ? 'PATCH' : 'POST', body };
 }
 

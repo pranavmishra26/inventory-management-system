@@ -88,8 +88,14 @@ describe('Products', () => {
     expect(del.body.data.active).toBe(false);
     expect(await prisma.product.count()).toBe(1); // row still exists
 
-    const react = await request(app).patch(`/products/${id}`).set(auth(admin.token)).send({ active: true });
+    const stale = await request(app).patch(`/products/${id}`).set(auth(admin.token))
+      .send({ updatedAt: created.body.data.updatedAt, active: true, name: 'Stale edit' }).expect(409);
+    expect(stale.body.error.code).toBe('STALE_EDIT');
+    expect(await prisma.product.findUnique({ where: { id } })).toMatchObject({ active: false, name: newProduct().name });
+    const react = await request(app).patch(`/products/${id}`).set(auth(admin.token))
+      .send({ active: true, updatedAt: del.body.data.updatedAt }).expect(200);
     expect(react.body.data.active).toBe(true);
+    expect(react.body.data.category.name).toBe(category.name);
   });
 
   test('PATCH cannot change SKU; unknown product -> 404', async () => {
@@ -97,8 +103,8 @@ describe('Products', () => {
     const res = await request(app)
       .patch(`/products/${created.body.data.id}`)
       .set(auth(admin.token))
-      .send({ sku: 'NEW' });
-    expect(res.status).toBe(400); // no updatable fields supplied
+      .send({ updatedAt: created.body.data.updatedAt, sku: 'NEW', name: 'New mouse' });
+    expect(res.status).toBe(400);
     expect((await request(app).get('/products/999').set(auth(admin.token))).status).toBe(404);
   });
 });
@@ -123,11 +129,35 @@ describe('Categories & warehouses', () => {
     const off = await request(app)
       .patch(`/warehouses/${wh.body.data.id}`)
       .set(auth(admin.token))
-      .send({ active: false });
+      .send({ active: false, updatedAt: wh.body.data.updatedAt }).expect(200);
     expect(off.body.data.active).toBe(false);
+    const stale = await request(app).patch(`/warehouses/${wh.body.data.id}`).set(auth(admin.token))
+      .send({ updatedAt: wh.body.data.updatedAt, active: true, location: 'Changed' }).expect(409);
+    expect(stale.body.error.code).toBe('STALE_EDIT');
+    expect(await prisma.warehouse.findUnique({ where: { id: wh.body.data.id } }))
+      .toMatchObject({ active: false, location: 'Jaipur' });
 
     const activeList = await request(app).get('/warehouses?active=true').set(auth(viewer.token));
     expect(activeList.body.data).toHaveLength(0);
     expect((await request(app).get('/warehouses/999').set(auth(viewer.token))).status).toBe(404);
   });
+});
+
+test.each(['products', 'warehouses'])('%s accept only one concurrent edit per version', async resource => {
+  const data = resource === 'products' ? newProduct() : { name: 'East', location: 'Delhi' };
+  const { body: { data: row } } = await request(app).post('/' + resource).set(auth(admin.token)).send(data).expect(201);
+  const patch = body => request(app).patch(`/${resource}/${row.id}`).set(auth(admin.token)).send(body);
+  await patch({ name: 'No version' }).expect(400);
+  await patch({ updatedAt: 'invalid', name: 'Bad version' }).expect(400);
+  await patch({ updatedAt: row.updatedAt }).expect(400);
+  const results = await Promise.all(['One', 'Two'].map(name => patch({ name, updatedAt: row.updatedAt })));
+  expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+  expect(results.find(r => r.status === 409).body.error).toMatchObject({
+    code: 'STALE_EDIT', message: expect.stringMatching(/refresh.*retry/i),
+  });
+  const saved = results.find(r => r.status === 200).body.data;
+  expect(Date.parse(saved.updatedAt)).toBeGreaterThan(Date.parse(row.updatedAt));
+  const fresh = await request(app).get(`/${resource}/${row.id}`).set(auth(admin.token)).expect(200);
+  expect(fresh.body.data).toEqual(saved);
+  await patch({ updatedAt: saved.updatedAt, name: 'Merged edit' }).expect(200);
 });
