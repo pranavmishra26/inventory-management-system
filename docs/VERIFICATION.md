@@ -4,21 +4,27 @@ The starting point was the uploaded Git repository at `0860c1a`. The original su
 
 ## Results
 
-[GitHub Actions run 51098474895](https://github.com/pranavmishra26/inventory-management-system/actions/runs/51098474895) passed on Ubuntu at `56aff73`. Both the integration and Compose jobs completed successfully. Windows testing used Node.js 24.18.0, npm 11.16.0, PostgreSQL 18.6, local Chrome and randomly generated credentials in a separate loopback cluster.
+Windows testing used Node.js 24.18.0, npm 11.16.0, PostgreSQL 18.6, local Chrome and randomly generated credentials in a separate loopback cluster. The [branch workflow history](https://github.com/pranavmishra26/inventory-management-system/actions?query=branch%3Aportfolio-verification) records the integration and Compose results for each push. [Run 51099905909](https://github.com/pranavmishra26/inventory-management-system/actions/runs/51099905909) is the pre-maintenance baseline at `766c0a8`.
 
 | Check | Evidence |
 | --- | --- |
 | Original API tests | 48 of 48 passed in four suites. A new expiry test now covers a previously undocumented gap in the assertions. |
 | Original first receipts | 20 rounds of eight concurrent requests, one new warehouse per round. Observed 25 HTTP 201 responses, 135 HTTP 409 responses, 25 units and 25 movements. The earlier review saw 139 conflicts. The count depends on scheduling. |
 | Fixed first receipts | All 160 returned HTTP 201. The database contained 20 balances of eight plus 160 movements. Repeated in CI. This is a regression workload, with no throughput or latency guarantee. |
-| Backend checks | 81 Jest tests passed across nine suites, including database safety and documentation checks. The local coverage run reported 96.41% line and 87.98% branch coverage on the files Jest instrumented. |
-| UI checks | Ten Playwright tests passed locally on Chrome and in CI on Chromium. They exercise the built application against a real Express server and PostgreSQL. |
+| Backend checks | All 84 Jest tests passed across nine suites on the V1 maintenance code at `c41eb90`. The suite includes the previous 81 cases plus reciprocal demotion and two concurrent edit regressions. ESLint, the Vite build and migrations into a fresh test database passed. |
+| UI checks | All 13 Playwright tests passed on local Chrome with the built application, Express and PostgreSQL. An initial failure exposed a warehouse refresh that retained the previous page of data. Clearing the catalog before reload fixed it. |
 | Installation | Clean install, Prisma Client generation, ESLint, Vite build, fresh migrations and Jest passed on a fresh clone of the branch. |
 | Database upgrade | Started from the initial migration and inserted a three-unit legacy order. The forward migrations saved the current catalog price of 17.23. Raising the product price to 300.00 left the saved total at 51.69. Prisma reported no difference between the migrated database and the datamodel. |
 | New orders | Browser test created two units at 799.00, changed the catalog price to 999.00 and verified the old and new totals of 1598.00 and 1998.00. |
-| HTTP and OpenAPI | The OpenAPI 3.1 parser validated 33 operations. Tests cover liveness, database readiness, a simulated outage, request IDs and Swagger. Schema validation has narrower coverage than testing every response combination. |
+| HTTP and OpenAPI | The OpenAPI 3.1 parser validated 33 operations. Tests check the required update timestamps, conflict descriptions, role-change authorization response and new order number example. Schema validation has narrower coverage than testing every response combination. |
 | Docker Compose | GitHub Actions built the images, ran migrations, created the first admin and exercised the frontend, documentation, health checks, login, catalog writes, stock changes, transfer, confirmation and cancellation. After removing and recreating containers on the same named volume, the two balances were 6 and 4, the order remained cancelled and all six movements survived. |
 | Windows Docker access | The local Compose configuration validated. The Windows session denied access to Docker Desktop's named pipe. The container execution above took place on the GitHub-hosted Linux runner. |
+
+## V1 maintenance regressions
+
+- **Administrator demotions.** Two authenticated administrator snapshots enter the role service concurrently. The transactions share the bootstrap lock. One demotion commits, the other fails with 403, and exactly one administrator remains. The lock briefly serializes writes to the users table.
+- **Catalog edits.** Two HTTP requests using one product or warehouse version produce one 200 and one 409. Stale forms cannot reverse deactivation. The tests also reject missing, malformed or timestamp-only input and verify saving after a refresh. API clients must send the original `updatedAt` for both PATCH routes.
+- **Order numbers.** Newly generated numbers contain 16 uppercase hex digits after the date. The existing database uniqueness constraint remains in place. No rows were renumbered and no migration was needed.
 
 ## Where the guarantees are tested
 
@@ -27,7 +33,7 @@ The starting point was the uploaded Git repository at `0860c1a`. The original su
 - `tests/reliability.test.js` tests six concurrent copies of each idempotent write, conflicting payloads, independent scopes, opposite transfers, the stock ceiling and rollback when either a movement or the replay insert fails.
 - `tests/auth.test.js` and `tests/security.test.js` cover closed registration, hashing, role changes, expiry, bootstrap races, invalid tokens and throttling. Catalog tests retain the duplicate SKU assertion after the adapter changed its error metadata.
 - `tests/pagination.test.js` checks server-side search, warehouse filters, pagination metadata and totals independent of the visible page. `tests/database.test.js` and `tests/operations.test.js` cover safety guards and health checks.
-- `e2e/inventory.spec.js` includes mobile viewer permissions, staff and admin workflows, stock changes, transfers, history, cancellation and dispatch. A lost-response test allows a receipt to commit, drops its HTTP response and verifies the retry uses the same key with exactly one recorded movement.
+- `e2e/inventory.spec.js` covers mobile viewer permissions, staff and admin workflows, stale edits, transfers, cancellation and dispatch. It drops responses after a receipt and an order commit, checks the recovery warnings, then verifies identical keys and exactly one movement or order after retry. Closing the dialog discards the key.
 - `tests/compose-smoke.js` runs in CI against the short-lived Compose project before and after container recreation. Its setup phase expects a fresh database.
 
 ## Dependency audit and trade-offs

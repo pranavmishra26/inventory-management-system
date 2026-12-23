@@ -4,7 +4,7 @@
 
 A Node.js API and a small React console for keeping warehouse balances, order status and movement history consistent. The project extends the original Express application. PostgreSQL handles synchronization, uniqueness and rollback. One application process serves the API, Swagger and the built frontend.
 
-**Verified on Windows and GitHub Actions** · 81 Jest tests and 10 browser tests passed. A separate concurrency check saved 160 units and 160 movements from 160 first receipts. [Read the verification report](docs/VERIFICATION.md) for evidence, dependency overrides and remaining limitations. This is a production-oriented portfolio project with no production operating history.
+**V1 verification** · 84 Jest tests and 13 browser tests passed locally. A separate concurrency check saved 160 units and 160 movements from 160 first receipts. [Read the verification report](docs/VERIFICATION.md) for evidence, dependency overrides and remaining limitations. This is a production-oriented portfolio project with no production operating history.
 
 ![Inventory console showing the example opening balances](docs/inventory.png)
 
@@ -81,6 +81,18 @@ Open [Swagger UI](http://localhost:3000/docs/) or [OpenAPI JSON](http://localhos
 | Create and read users or change another user's role | — | — | Yes |
 
 The server verifies the HS256 token and reloads the user's role on every protected request. A role change takes effect on the next request even for an existing token. The UI determines button visibility from the sign-in response. Sign in again to refresh the displayed role. User administration is available through the API. Public registration is disabled.
+
+Role changes run in a transaction with the same PostgreSQL table lock used by administrator bootstrap. After obtaining the lock, the service checks the acting administrator again. If two admins try to demote each other, the second transaction sees the first demotion and returns 403. Changing your own role returns 409.
+
+### Editing products and warehouses
+
+For `PATCH /products/{id}` and `PATCH /warehouses/{id}`, send the original `updatedAt` from the list or detail response along with at least one change. The console does this automatically. For example, if the record has the timestamp shown below, this request deactivates it.
+
+```json
+{ "updatedAt": "2026-12-22T10:15:30.123Z", "active": false }
+```
+
+Missing or malformed timestamps return 400. The database updates only a matching version and advances the timestamp by at least one millisecond. On 409 `STALE_EDIT`, close the form, refresh the list and review the latest values before reapplying the change. This prevents an old form from reactivating a record another admin disabled.
 
 - Login allows 10 failed attempts per IP in 15 minutes. Successful sign-ins do not consume the quota. The limiter is in-process and resets on restart. Configure trusted proxy boundaries before running behind a proxy.
 - `GET /health` reports process liveness. `GET /health/ready` checks PostgreSQL and returns 503 if unavailable. Readiness checks connectivity only.
@@ -199,7 +211,9 @@ Confirm and dispatch update only the expected previous status. Cancellation read
 1. Validate input, sort object keys recursively, preserve array order and hash the JSON with SHA-256.
 2. Acquire a transaction-scoped PostgreSQL advisory lock for the user, operation and key. Even an absent record has a lock target. A hash collision can delay unrelated work. Lookup still uses the full composite primary key.
 3. Under Read Committed, a waiting caller reads the committed response in its next statement. An identical payload replays the saved 201 and JSON, including original balances. Different validated input returns 409.
-4. For a new request, commit the successful body and status in the business transaction. Failure rolls back both. The client reuses its key only within an open form. A reload or new form starts a new intent.
+4. For a new request, commit the successful body and status in the business transaction. Failure rolls back both.
+
+If a response is lost, the write may already have committed. Retry unchanged in the same open dialog to reuse its key. Before submitting a new operation, check Movements for stock changes or Orders for a new order. Changing the submitted payload, reopening the form or reloading the page starts a new request with a new key.
 
 ## Reproduce the checks
 
