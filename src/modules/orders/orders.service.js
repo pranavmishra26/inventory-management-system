@@ -14,10 +14,10 @@ const REQUIRED_PREVIOUS_STATUS = {
   DISPATCHED: 'CONFIRMED',
 };
 
-// e.g. ORD-20260927-4F7K2Q  (unique constraint in the DB guards against the tiny collision chance)
+// The database unique constraint remains the final guard against collisions.
 function generateOrderNumber() {
   const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  const random = crypto.randomBytes(3).toString('hex').toUpperCase();
+  const random = crypto.randomBytes(8).toString('hex').toUpperCase();
   return `ORD-${date}-${random}`;
 }
 

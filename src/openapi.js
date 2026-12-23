@@ -26,7 +26,10 @@ const movement = {
 };
 const category = { ...named, description: { type: ['string','null'] }, ...dates };
 const order = {
-  id: integer, orderNumber: string, status: { enum: ['PENDING','CONFIRMED','CANCELLED','DISPATCHED'] },
+  id: integer,
+  orderNumber: { type: 'string', example: 'ORD-20260927-43AEC60D4B7EEC28',
+    description: 'New orders use ORD-YYYYMMDD followed by a hyphen and 16 uppercase hex digits. Older numbers remain valid.' },
+  status: { enum: ['PENDING','CONFIRMED','CANCELLED','DISPATCHED'] },
   total: money, warehouseId: integer, createdById: integer, warehouse: object(named), createdBy: actor, ...dates,
   items: array(object({ id: integer, orderId: integer, productId: integer, unitPrice: money, quantity: integer, product: object(item) })),
 };

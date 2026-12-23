@@ -45,7 +45,7 @@ describe('Creating orders', () => {
     ]);
     expect(res.status).toBe(201);
     expect(res.body.data.status).toBe('PENDING');
-    expect(res.body.data.orderNumber).toMatch(/^ORD-\d{8}-[0-9A-F]{6}$/);
+    expect(res.body.data.orderNumber).toMatch(/^ORD-\d{8}-[0-9A-F]{16}$/);
     expect(res.body.data.createdBy.id).toBe(staff.user.id);
     expect(res.body.data.items.map((i) => [i.product.sku, i.quantity])).toEqual([['MOUSE', 2], ['KEYB', 1]]);
     expect(await stockOf(mouse)).toBe(10);

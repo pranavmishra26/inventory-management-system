@@ -176,7 +176,9 @@ erDiagram
 
 **Stock.** An incoming receipt uses a parameterized `INSERT ... ON CONFLICT DO UPDATE`. The conflict branch adds to the stored quantity. A separate read loads related fields before commit. Stock-out uses a conditional decrement where the current balance must cover the request. A zero-row update produces 409. PostgreSQL also checks nonnegative balances and positive movement sizes. Overflow beyond a signed 32-bit balance produces 409 and rolls back the transaction.
 
-**Orders.** Creating a PENDING order reserves nothing. The service reads current product prices under locks and writes each `DECIMAL(10,2)` unit price. Clients cannot set line prices. Totals are calculated from those snapshots with decimal arithmetic and returned as fixed-point strings. **Prices migrated from the old schema are approximations** using catalog prices at migration time. No historical price source existed.
+**Orders.** Creating a PENDING order reserves nothing. New order numbers use the UTC date and eight random bytes, for example `ORD-20260927-43AEC60D4B7EEC28`. The database still enforces uniqueness. Existing order numbers stay valid.
+
+The service reads current product prices under locks and writes each `DECIMAL(10,2)` unit price. Clients cannot set line prices. Totals are calculated from those snapshots with decimal arithmetic and returned as fixed-point strings. **Prices migrated from the old schema are approximations** using catalog prices at migration time. No historical price source existed.
 
 | Starting state | Action | Result and stock effect |
 | --- | --- | --- |
