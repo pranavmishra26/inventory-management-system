@@ -1,10 +1,23 @@
-# Engineering verification
+# Inventory V1 verification
+
+## Feature freeze on main
+
+The conflict check produced the same Git tree as the verified branch at [`2093a58`](https://github.com/pranavmishra26/inventory-management-system/commit/2093a58db7022018a172970a699c2a09a722f885). A fast-forward from `0860c1a` preserved all 20 commits. The README badge now tracks [Inventory CI on main](https://github.com/pranavmishra26/inventory-management-system/actions/workflows/ci.yml?query=branch%3Amain). Only the README and this report changed after the freeze.
+
+| Revision | GitHub Actions evidence |
+| --- | --- |
+| Verified branch · `2093a58` | [Run 51250779382](https://github.com/pranavmishra26/inventory-management-system/actions/runs/51250779382) passed both the integration and Docker Compose jobs. |
+| Merged main with updated badge · `c70f206` | [Run 51252409767](https://github.com/pranavmishra26/inventory-management-system/actions/runs/51252409767) passed both jobs. All 84 backend tests across nine suites and all 13 Chromium tests passed. The 160 receipts returned HTTP 201 and produced 160 units and 160 movements. The Compose job verified saved data after recreating the containers. |
+
+The [main workflow history](https://github.com/pranavmishra26/inventory-management-system/actions/workflows/ci.yml?query=branch%3Amain) also records the separate run for the commit that adds this report.
+
+## Test environment
 
 The starting point was the uploaded Git repository at `0860c1a`. The original suite used the original schema and lockfile. The upgrade keeps the controller, service and repository structure. Two migrations extend the database. No production databases or original connection secrets were needed.
 
-## Results
+Windows testing used Node.js 24.18.0, npm 11.16.0, PostgreSQL 18.6, local Chrome and randomly generated credentials in a separate loopback cluster. [Run 51099905909](https://github.com/pranavmishra26/inventory-management-system/actions/runs/51099905909) is the pre-maintenance baseline at `766c0a8`.
 
-Windows testing used Node.js 24.18.0, npm 11.16.0, PostgreSQL 18.6, local Chrome and randomly generated credentials in a separate loopback cluster. The [branch workflow history](https://github.com/pranavmishra26/inventory-management-system/actions?query=branch%3Aportfolio-verification) records the integration and Compose results for each push. [Run 51099905909](https://github.com/pranavmishra26/inventory-management-system/actions/runs/51099905909) is the pre-maintenance baseline at `766c0a8`.
+## Results
 
 | Check | Evidence |
 | --- | --- |
