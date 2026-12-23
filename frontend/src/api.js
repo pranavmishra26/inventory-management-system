@@ -3,8 +3,17 @@ export async function api(path, { token, method, body, key, signal } = {}) {
   if (token) headers.Authorization = 'Bearer ' + token;
   if (body) headers['Content-Type'] = 'application/json';
   if (key) headers['Idempotency-Key'] = key;
-  const response = await fetch(path, { method, headers, body: JSON.stringify(body), signal });
-  const result = await response.json();
+  let response, result;
+  try {
+    response = await fetch(path, { method, headers, body: JSON.stringify(body), signal });
+    result = await response.json();
+  } catch (err) {
+    if (!key) throw err;
+    const records = path === '/orders' ? 'Orders' : 'movement history under Movements';
+    throw new Error('Could not confirm the result. This operation may already have been saved. ' +
+      `Check ${records} before starting a new operation. To retry safely, submit this form again without changing it.`,
+      { cause: err });
+  }
   if (!response.ok) {
     const detail = result.error?.details?.[0];
     const message = detail?.message ? [detail.field, detail.message].filter(Boolean).join(' · ') : result.error?.message;

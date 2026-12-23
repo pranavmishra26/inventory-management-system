@@ -208,10 +208,34 @@ test('retrying a lost receipt response preserves the key and never doubles the b
   await choose(page, 'Product', 'M01 · Mouse');
   await choose(page, 'Warehouse', 'East');
   await button(dialog(page), 'Stock in').click();
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(dialog(page).getByRole('alert')).toContainText('may already have been saved. Check movement history');
   await submit(page, 'Stock in');
   expect(keys[0]).toBeTruthy();
   expect(keys).toEqual([keys[0],keys[0]]);
   await expect(quantity(page,'East')).toHaveText('9');
   expect(await prisma.stockMovement.count()).toBe(1);
+});
+
+test('a lost order response warns about an existing order and replays the same request', async ({ page }) => {
+  await login(page);
+  await button(page, 'Orders').click();
+  await button(page, 'New order').click();
+  await choose(page, 'Warehouse', 'East');
+  await choose(page, 'Product', 'M01 · Mouse');
+  const keys = [];
+  await page.route('**/orders', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    keys.push(route.request().headers()['idempotency-key']);
+    const response = await route.fetch();
+    expect(response.status()).toBe(201);
+    if (keys.length === 1) await route.abort();
+    else await route.fulfill({ response });
+  });
+  await button(dialog(page), 'New order').click();
+  await expect(dialog(page).getByRole('alert')).toContainText('may already have been saved. Check Orders');
+  expect(await prisma.order.count()).toBe(1);
+  await submit(page, 'New order');
+  expect(keys[0]).toBeTruthy();
+  expect(keys).toEqual([keys[0], keys[0]]);
+  expect(await prisma.order.count()).toBe(1);
 });
