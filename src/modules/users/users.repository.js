@@ -11,8 +11,8 @@ const publicFields = {
   updatedAt: true,
 };
 
-function findById(id) {
-  return prisma.user.findUnique({ where: { id }, select: publicFields });
+function findById(id, db = prisma) {
+  return db.user.findUnique({ where: { id }, select: publicFields });
 }
 
 function findByEmail(email, db = prisma) {
@@ -36,8 +36,8 @@ function count() {
   return prisma.user.count();
 }
 
-function updateRole(id, role) {
-  return prisma.user.update({ where: { id }, data: { role }, select: publicFields });
+function updateRole(id, role, tx) {
+  return tx.user.update({ where: { id }, data: { role }, select: publicFields });
 }
 
 module.exports = {

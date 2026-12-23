@@ -118,6 +118,8 @@ endpoint('get','/users','List users',admin,ref('User'),{ query: paginationSchema
 endpoint('get','/users/{id}','Get user',admin,ref('User'));
 endpoint('post','/users','Create account',admin,ref('User'),{ body: users.createUserSchema, status: 201, errors: [409] });
 endpoint('patch','/users/{id}/role','Change another user’s role',admin,ref('User'),{ body: users.changeRoleSchema, errors: [409] });
+paths['/users/{id}/role'].patch.description =
+  'ADMIN. Role changes are serialized. The server rechecks the acting administrator inside the transaction (403 if demoted). Changing your own role returns 409.';
 
 for (const [base, name, mod, query, page] of [
   ['/categories','Category',categories],

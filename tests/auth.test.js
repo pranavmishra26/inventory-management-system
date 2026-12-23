@@ -1,4 +1,5 @@
 const { app, prisma, request, resetDb, createUserAndLogin, auth } = require('./helpers');
+const { changeRole } = require('../src/modules/users/users.service');
 
 beforeEach(resetDb);
 afterAll(() => prisma.$disconnect());
@@ -107,12 +108,30 @@ describe('Authentication & authorization', () => {
     expect(res.status).toBe(403);
   });
 
+  test('two already authenticated admins cannot demote each other concurrently', async () => {
+    const { user: a } = await createUserAndLogin('ADMIN');
+    const { user: b } = await createUserAndLogin('ADMIN', 'second@test.local');
+    // Both requests passed authentication before either transaction started.
+    const results = await Promise.allSettled([
+      changeRole(b.id, 'VIEWER', a),
+      changeRole(a.id, 'VIEWER', b),
+    ]);
+    const successes = results.filter(r => r.status === 'fulfilled');
+    expect(successes).toHaveLength(1);
+    expect(results.find(r => r.status === 'rejected').reason).toMatchObject({ statusCode: 403, code: 'FORBIDDEN' });
+    const demoted = successes[0].value.id;
+    const remaining = await prisma.user.findMany({ where: { role: 'ADMIN' }, select: { id: true } });
+    expect(remaining).toEqual([{ id: demoted === a.id ? b.id : a.id }]);
+    expect((await prisma.user.findUnique({ where: { id: demoted } })).role).toBe('VIEWER');
+  });
+
   test('ADMIN cannot change their own role; unknown user is 404; bad role is 400', async () => {
     const admin = await createUserAndLogin('ADMIN');
     const self = await request(app).patch(`/users/${admin.user.id}/role`).set(auth(admin.token)).send({ role: 'VIEWER' });
     const missing = await request(app).get('/users/9999').set(auth(admin.token));
     const badRole = await request(app).patch(`/users/${admin.user.id}/role`).set(auth(admin.token)).send({ role: 'GOD' });
     expect(self.status).toBe(409);
+    await request(app).patch('/users/9999/role').set(auth(admin.token)).send({ role: 'STAFF' }).expect(404);
     expect(missing.status).toBe(404);
     expect(badRole.status).toBe(400);
   });
